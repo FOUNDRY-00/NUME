@@ -472,6 +472,12 @@ export function createCommunitiesService(pool: DbPool) {
       if (!row || row.status !== "active") return null;
       return row.id;
     },
+    async getVotingPolicy(communityId: string): Promise<{ allowDownvotes: boolean }> {
+      const res = await pool.query<{ settings: Record<string, unknown> }>("SELECT settings FROM communities WHERE id = $1", [communityId]);
+      const settings = res.rows[0]?.settings ?? {};
+      const voting = (settings["voting"] ?? {}) as { allowDownvotes?: boolean };
+      return { allowDownvotes: voting.allowDownvotes !== false };
+    },
     async canPost(communityId: string, userId: string): Promise<boolean> {
       const community = await pool.query<{ visibility: Visibility; status: string }>("SELECT visibility, status FROM communities WHERE id = $1", [communityId]);
       const row = community.rows[0];
