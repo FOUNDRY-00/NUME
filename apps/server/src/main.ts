@@ -20,6 +20,9 @@ import { buildHealthResponse } from "./health.js";
 import { createIdentityService } from "./modules/identity/public-api.js";
 import { identityRoutes } from "./modules/identity/routes.js";
 import { createCommunitiesService } from "./modules/communities/public-api.js";
+import { createContentService } from "./modules/content/public-api.js";
+import { createDiscussionService } from "./modules/discussion/public-api.js";
+import { contentRoutes } from "./modules/content/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -91,6 +94,14 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     });
     const communities = createCommunitiesService(pool);
     void app.register(communitiesRoutes, { communities, identity, secureCookies: config.nodeEnv === "production" });
+    const content = createContentService(pool, { communities });
+    const discussion = createDiscussionService(pool, { communities });
+    void app.register(contentRoutes, {
+      content,
+      discussion,
+      identity,
+      secureCookies: config.nodeEnv === "production",
+    });
   }
 
   app.setErrorHandler((err, request, reply) => {
