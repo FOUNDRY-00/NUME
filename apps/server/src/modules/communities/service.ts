@@ -446,6 +446,32 @@ export function createCommunitiesService(pool: DbPool) {
     },
 
     // Exported for the content module (Phase 5): posting authorization.
+    async canView(communityId: string, userId: string | null): Promise<boolean> {
+      const community = await pool.query<{ visibility: Visibility; status: string }>("SELECT visibility, status FROM communities WHERE id = $1", [communityId]);
+      const row = community.rows[0];
+      if (!row || row.status !== "active") return false;
+      if (row.visibility !== "private") return true;
+      if (!userId) return false;
+      const role = await getMembership(communityId, userId);
+      return role !== null;
+    },
+
+    async getMembershipRole(communityId: string, userId: string): Promise<CommunityRole | null> {
+      return getMembership(communityId, userId);
+    },
+
+    async canModerate(communityId: string, userId: string): Promise<boolean> {
+      const role = await getMembership(communityId, userId);
+      if (!role) return false;
+      return ROLE_RANK[role] >= ROLE_RANK.mod;
+    },
+
+    async getCommunityIdBySlug(slug: string): Promise<string | null> {
+      const res = await pool.query<{ id: string; status: string }>("SELECT id, status FROM communities WHERE slug = $1", [slug]);
+      const row = res.rows[0];
+      if (!row || row.status !== "active") return null;
+      return row.id;
+    },
     async canPost(communityId: string, userId: string): Promise<boolean> {
       const community = await pool.query<{ visibility: Visibility; status: string }>("SELECT visibility, status FROM communities WHERE id = $1", [communityId]);
       const row = community.rows[0];
