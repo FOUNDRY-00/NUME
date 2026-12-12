@@ -10,6 +10,7 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 - Phase 0: planning package complete (`docs/phase-0/`).
 - Phase 1: repository scaffold, standards, CI, health vertical slice — done.
 - Phase 2: database foundations — migrations, outbox, job queue, metrics, DB-aware readiness — done.
+- Phase 3: identity — registration, email verification, sessions, login + TOTP MFA, password recovery, profiles with privacy controls, account deletion, data export — done (email delivery deferred to notifications phase).
 
 ## Stack
 
