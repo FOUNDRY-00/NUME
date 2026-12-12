@@ -19,6 +19,8 @@ import { loadConfig, type ServerConfig } from "./shared/config.js";
 import { buildHealthResponse } from "./health.js";
 import { createIdentityService } from "./modules/identity/public-api.js";
 import { identityRoutes } from "./modules/identity/routes.js";
+import { createCommunitiesService } from "./modules/communities/public-api.js";
+import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
   app: FastifyInstance;
@@ -87,6 +89,8 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
       service: identity,
       secureCookies: config.nodeEnv === "production",
     });
+    const communities = createCommunitiesService(pool);
+    void app.register(communitiesRoutes, { communities, identity, secureCookies: config.nodeEnv === "production" });
   }
 
   app.setErrorHandler((err, request, reply) => {
