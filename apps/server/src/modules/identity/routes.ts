@@ -84,7 +84,9 @@ export async function identityRoutes(app: FastifyInstance, opts: IdentityRoutesO
       password: String(body.password ?? ""),
       totpCode: body.totpCode ? String(body.totpCode) : null,
       ip: request.ip,
-      userAgent: request.headers.userAgent ?? request.headers["user-agent"] ?? null,
+      userAgent: Array.isArray(request.headers["user-agent"])
+        ? request.headers["user-agent"].join(", ")
+        : request.headers["user-agent"] ?? null,
     });
     setSessionCookie(reply, result.sessionToken, secureCookies);
     return { user: result.user, expiresAt: result.expiresAt };
