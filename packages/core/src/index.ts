@@ -6,12 +6,14 @@ export {
   notFoundError,
   forbiddenError,
   unauthenticatedError,
+  mfaRequiredError,
   rateLimitedError,
   conflictError,
 } from './errors.js';
+export { writeAudit, type AuditEntry } from './audit.js';
 export { createDbPool, type DbPool } from './db/pool.js';
 export { runMigrations, type Migration } from './db/migrate.js';
-export { foundationMigrations } from './db/migrations/index.js';
+export { allMigrations } from './db/migrations/index.js';
 export {
   enqueueOutbox,
   createOutboxDispatcher,

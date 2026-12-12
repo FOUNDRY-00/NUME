@@ -6,6 +6,7 @@
 export const errorCodes = {
   VALIDATION_FAILED: 'VALIDATION_FAILED',
   UNAUTHENTICATED: 'UNAUTHENTICATED',
+  MFA_REQUIRED: 'MFA_REQUIRED',
   FORBIDDEN: 'FORBIDDEN',
   NOT_FOUND: 'NOT_FOUND',
   CONFLICT: 'CONFLICT',
@@ -35,6 +36,10 @@ export function validationError(message: string, details?: unknown): AppError {
 
 export function unauthenticatedError(message = 'Authentication required'): AppError {
   return new AppError(errorCodes.UNAUTHENTICATED, message, 401);
+}
+
+export function mfaRequiredError(): AppError {
+  return new AppError(errorCodes.MFA_REQUIRED, 'Multi-factor authentication code required', 401, { mfa: 'totp' });
 }
 
 export function forbiddenError(message = 'Not allowed'): AppError {
