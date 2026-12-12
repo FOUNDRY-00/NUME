@@ -1,0 +1,119 @@
+/**
+ * NUME background worker.
+ * Phase 2: outbox dispatcher and job-queue loops with graceful shutdown.
+ * Domain handlers (notifications, search indexing, media) register here in
+ * their owning phases.
+ */
+import {
+  claimJobs,
+  completeJob,
+  createDbPool,
+  createLogger,
+  createOutboxDispatcher,
+  failJob,
+  type DbPool,
+  type JobRecord,
+  type Logger,
+  type OutboxHandler,
+} from '@nume/core';
+
+export type JobHandler = (job: JobRecord) => Promise<void>;
+
+export interface WorkerOptions {
+  databaseUrl: string;
+  pollIntervalMs?: number;
+  outboxHandlers?: Record<string, OutboxHandler>;
+  jobHandlers?: Record<string, JobHandler>;
+  logger?: Logger;
+}
+
+export class Worker {
+  private readonly pool: DbPool;
+  private readonly logger: Logger;
+  private readonly pollIntervalMs: number;
+  private readonly dispatchOutbox: (pool: DbPool, batchSize?: number) => Promise<number>;
+  private readonly jobHandlers: Record<string, JobHandler>;
+  private stopping = false;
+  private wakeup: (() => void) | null = null;
+
+  constructor(options: WorkerOptions) {
+    this.pool = createDbPool(options.databaseUrl);
+    this.logger = options.logger ?? createLogger('info');
+    this.pollIntervalMs = options.pollIntervalMs ?? 1000;
+    this.dispatchOutbox = createOutboxDispatcher(options.outboxHandlers ?? {});
+    this.jobHandlers = options.jobHandlers ?? {};
+  }
+
+  async runOnce(): Promise<{ outbox: number; jobs: number }> {
+    const outboxCount = await this.dispatchOutbox(this.pool);
+    if (outboxCount > 0) {
+      this.logger.info('outbox dispatched', { count: outboxCount });
+    }
+
+    let processed = 0;
+    const jobs = await claimJobs(this.pool, { workerId: 'worker-' + process.pid, batchSize: 5 });
+    for (const job of jobs) {
+      const handler = this.jobHandlers[job.type];
+      if (!handler) {
+        await failJob(this.pool, job.id, 'no handler registered for job type: ' + job.type);
+        this.logger.warn('job skipped: no handler', { type: job.type, jobId: job.id });
+        continue;
+      }
+      try {
+        await handler(job);
+        await completeJob(this.pool, job.id);
+        processed += 1;
+      } catch (err) {
+        await failJob(this.pool, job.id, String(err));
+        this.logger.error('job failed', { type: job.type, jobId: job.id, err: String(err) });
+      }
+    }
+    return { outbox: outboxCount, jobs: processed };
+  }
+
+  async run(): Promise<void> {
+    this.logger.info('worker started', { pid: process.pid });
+    while (!this.stopping) {
+      try {
+        await this.runOnce();
+      } catch (err) {
+        this.logger.error('worker loop error', { err: String(err) });
+      }
+      await this.sleep(this.pollIntervalMs);
+    }
+    this.logger.info('worker stopped');
+    await this.pool.end();
+  }
+
+  stop(): void {
+    this.stopping = true;
+    if (this.wakeup) this.wakeup();
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      this.wakeup = resolve;
+      const timer = setTimeout(() => {
+        this.wakeup = null;
+        resolve();
+      }, ms);
+      void timer;
+    });
+  }
+}
+
+const scriptPath = (process.argv[1] ?? '').replace(/\\/g, '/');
+const isDirectRun = scriptPath.endsWith('main.ts') || scriptPath.endsWith('main.js');
+
+if (isDirectRun) {
+  const databaseUrl = process.env['DATABASE_URL'];
+  if (!databaseUrl) {
+    process.stderr.write('DATABASE_URL is required' + String.fromCharCode(10));
+    process.exit(1);
+  }
+  const logger = createLogger(process.env['LOG_LEVEL'] === 'debug' ? 'debug' : 'info');
+  const worker = new Worker({ databaseUrl, logger });
+  process.on('SIGTERM', () => worker.stop());
+  process.on('SIGINT', () => worker.stop());
+  void worker.run();
+}

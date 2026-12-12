@@ -7,28 +7,39 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 
 ## Status
 
-Phase 1 (repository scaffold, standards, CI). Phase 0 planning package lives in `docs/phase-0/`.
+- Phase 0: planning package complete (`docs/phase-0/`).
+- Phase 1: repository scaffold, standards, CI, health vertical slice — done.
+- Phase 2: database foundations — migrations, outbox, job queue, metrics, DB-aware readiness — done.
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
 | Backend | TypeScript / Node.js 22, Fastify, modular monolith |
+| Shared library | `@nume/core` (config, logger, errors, db, outbox, queue, metrics) |
 | Frontend | TypeScript, React, Next.js (Phase 3+) |
 | Database | PostgreSQL 16 |
-| Cache/queue | Optional Redis-compatible behind abstraction (Postgres default) |
+| Queue/cache | Postgres-backed job queue + outbox now; Redis-compatible optional later |
 | Deployment | Linux, Docker Compose, self-hosted |
 
-See `docs/adr/` for architecture decisions and `docs/phase-0/` for requirements, threat model,
-roadmap, and risk register.
+See `docs/adr/` for architecture decisions.
 
 ## Development
 
 ```bash
 npm install
-npm run typecheck && npm run lint && npm run build && npm run test
-docker compose -f infra/docker/docker-compose.yml up -d   # local Postgres
+docker compose -f infra/docker/docker-compose.yml up -d postgres
+npm run build          # builds @nume/core first, then all workspaces
+npm run typecheck && npm run lint
+npm run test           # unit tests always; DB integration tests when DATABASE_URL is set
+DATABASE_URL=postgres://nume:nume@localhost:5432/nume npm run test
 ```
+
+## Migrations
+
+Forward-only, transactional, tracked in `schema_migrations`. Defined in
+`packages/core/src/db/migrations/` and applied by `runMigrations()` (server startup and tests).
+Migration N+1 must never depend on being applied before N.
 
 ## License
 

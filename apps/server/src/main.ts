@@ -1,44 +1,108 @@
 /**
  * NUME server entry point.
- * Phase 1 vertical slice: configuration, structured logging, health endpoint.
+ * Phase 2: shared core (config, logger, errors), database pool, DB-aware
+ * readiness, Prometheus metrics, and the stable error contract.
  */
 import Fastify from 'fastify';
+import type { FastifyInstance } from 'fastify';
+import {
+  AppError,
+  createDbPool,
+  createLogger,
+  createMetrics,
+  type DbPool,
+  type Logger,
+  type Metrics,
+} from '@nume/core';
+import { loadConfig, type ServerConfig } from './shared/config.js';
 import { buildHealthResponse } from './health.js';
-import { loadConfig, ConfigError } from './shared/config.js';
-import { createLogger } from './shared/logger.js';
 
-export function buildServer(env: NodeJS.ProcessEnv = process.env) {
+export interface BuiltServer {
+  app: FastifyInstance;
+  config: ServerConfig;
+  logger: Logger;
+  pool: DbPool | null;
+  metrics: Metrics;
+}
+
+export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   const config = loadConfig(env);
   const logger = createLogger(config.logLevel);
+  const metrics = createMetrics();
   const startedAtMs = Date.now();
+
+  const pool = config.databaseUrl ? createDbPool(config.databaseUrl) : null;
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
 
-  app.get('/healthz', async () => buildHealthResponse(Date.now(), startedAtMs));
-
-  app.get('/readyz', async () => {
-    // Phase 2 adds database readiness here. Until then the app is ready when serving.
-    return { status: 'ready' };
+  app.addHook('onRequest', async (request) => {
+    (request as unknown as { _numeStart: bigint })._numeStart = process.hrtime.bigint();
+  });
+  app.addHook('onResponse', async (request, reply) => {
+    const start = (request as unknown as { _numeStart?: bigint })._numeStart;
+    if (start === undefined) return;
+    const seconds = Number(process.hrtime.bigint() - start) / 1e9;
+    const route = request.routeOptions?.url ?? 'unmatched';
+    metrics.httpRequestDuration.observe(
+      { method: request.method, route, status: String(reply.statusCode) },
+      seconds,
+    );
+    metrics.httpRequestsTotal.inc({ method: request.method, route, status: String(reply.statusCode) });
   });
 
-  app.setErrorHandler((err, _request, reply) => {
-    if (err instanceof ConfigError || err.statusCode === 400) {
-      void reply.status(400).send({
-        error: { code: 'VALIDATION_FAILED', message: 'Invalid request', requestId: reply.request.id },
+  app.get('/healthz', async () => buildHealthResponse(Date.now(), startedAtMs));
+
+  app.get('/readyz', async (_request, reply) => {
+    if (!pool) {
+      if (config.nodeEnv === 'production') {
+        void reply.status(503);
+        return { status: 'unavailable', db: 'not_configured' };
+      }
+      return { status: 'ready', db: 'not_configured' };
+    }
+    try {
+      await pool.query('SELECT 1');
+      return { status: 'ready', db: 'ok' };
+    } catch (err) {
+      logger.error('readiness database check failed', { err: String(err) });
+      void reply.status(503);
+      return { status: 'unavailable', db: 'error' };
+    }
+  });
+
+  app.get('/metrics', async (_request, reply) => {
+    void reply.type('text/plain; version=0.0.4');
+    return metrics.registry.metrics();
+  });
+
+  app.setErrorHandler((err, request, reply) => {
+    if (err instanceof AppError) {
+      void reply.status(err.httpStatus).send({
+        error: { code: err.code, message: err.message, details: err.details, requestId: request.id },
       });
       return;
     }
-    logger.error('unhandled error', { err: err.message, requestId: reply.request.id });
+    if (err.statusCode === 400 || err.statusCode === 413 || err.statusCode === 415) {
+      void reply.status(400).send({
+        error: { code: 'VALIDATION_FAILED', message: 'Invalid request', requestId: request.id },
+      });
+      return;
+    }
+    logger.error('unhandled error', { err: err.message, requestId: request.id });
     void reply.status(500).send({
-      error: { code: 'INTERNAL', message: 'Internal server error', requestId: reply.request.id },
+      error: { code: 'INTERNAL', message: 'Internal server error', requestId: request.id },
     });
   });
 
-  return { app, config, logger };
+  app.addHook('onClose', async () => {
+    if (pool) await pool.end();
+  });
+
+  return { app, config, logger, pool, metrics };
 }
 
-const isDirectRun = process.argv[1]?.replace(/\\/g, '/').endsWith('main.ts')
-  || process.argv[1]?.replace(/\\/g, '/').endsWith('main.js');
+const scriptPath = (process.argv[1] ?? '').replace(/\\/g, '/');
+const isDirectRun = scriptPath.endsWith('main.ts') || scriptPath.endsWith('main.js');
 
 if (isDirectRun) {
   const { app, config, logger } = buildServer();

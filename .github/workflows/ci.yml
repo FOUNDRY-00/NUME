@@ -36,8 +36,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
-      - run: npm run test
-      - run: npm audit --audit-level=high
+      - run: npm run test --workspaces --if-present
+      - name: Dependency audit
+        run: npm audit --audit-level=high
 
   docker:
     if: github.ref == 'refs/heads/main'

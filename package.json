@@ -1,7 +1,7 @@
 {
   "name": "nume-monorepo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "AGPL-3.0-or-later",
   "workspaces": [
     "apps/*",
@@ -11,8 +11,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w @nume/core && npm run build --workspaces --if-present",
+    "typecheck": "npm run build -w @nume/core && npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "format:check": "prettier --check .",
