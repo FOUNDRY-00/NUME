@@ -23,6 +23,8 @@ import { createCommunitiesService } from "./modules/communities/public-api.js";
 import { createContentService } from "./modules/content/public-api.js";
 import { createDiscussionService } from "./modules/discussion/public-api.js";
 import { contentRoutes } from "./modules/content/routes.js";
+import { createVotingService } from "./modules/voting/public-api.js";
+import { votingRoutes } from "./modules/voting/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -102,6 +104,8 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
       identity,
       secureCookies: config.nodeEnv === "production",
     });
+    const voting = createVotingService(pool, { communities });
+    void app.register(votingRoutes, { voting, identity });
   }
 
   app.setErrorHandler((err, request, reply) => {
