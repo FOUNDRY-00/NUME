@@ -1,6 +1,6 @@
 /**
  * Shared configuration loading for the NUME server.
- * Phase 1: environment parsing only. Phase 2 adds file/secret-store sources.
+ * Secrets come from the environment only (SECURITY.md baseline).
  */
 
 export interface ServerConfig {
@@ -8,6 +8,7 @@ export interface ServerConfig {
   port: number;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   databaseUrl: string | null;
+  appSecret: string;
 }
 
 export class ConfigError extends Error {
@@ -17,28 +18,33 @@ export class ConfigError extends Error {
   }
 }
 
-function parseLogLevel(raw: string | undefined): ServerConfig['logLevel'] {
+function parseLogLevel(raw: string | undefined): ServerConfig["logLevel"] {
   const level = raw ?? 'info';
   if (level === 'debug' || level === 'info' || level === 'warn' || level === 'error') {
     return level;
   }
-  throw new ConfigError(`Invalid LOG_LEVEL: ${raw}`);
+  throw new ConfigError("Invalid LOG_LEVEL: " + String(raw));
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const nodeEnvRaw = env['NODE_ENV'] ?? 'development';
   if (nodeEnvRaw !== 'development' && nodeEnvRaw !== 'test' && nodeEnvRaw !== 'production') {
-    throw new ConfigError(`Invalid NODE_ENV: ${nodeEnvRaw}`);
+    throw new ConfigError("Invalid NODE_ENV: " + nodeEnvRaw);
   }
   const portRaw = env['PORT'] ?? '3000';
   const port = Number.parseInt(portRaw, 10);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new ConfigError(`Invalid PORT: ${portRaw}`);
+    throw new ConfigError("Invalid PORT: " + portRaw);
+  }
+  const appSecret = env['APP_SECRET'] ?? null;
+  if (nodeEnvRaw === 'production' && !appSecret) {
+    throw new ConfigError("APP_SECRET is required in production");
   }
   return {
     nodeEnv: nodeEnvRaw,
     port,
-    logLevel: parseLogLevel(env['LOG_LEVEL']),
-    databaseUrl: env['DATABASE_URL'] ?? null,
+    logLevel: parseLogLevel(env["LOG_LEVEL"]),
+    databaseUrl: env["DATABASE_URL"] ?? null,
+    appSecret: appSecret ?? "dev-only-insecure-secret",
   };
 }

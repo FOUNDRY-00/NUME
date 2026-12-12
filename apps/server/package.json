@@ -1,6 +1,6 @@
 {
   "name": "@nume/server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@nume/core": "*",
-    "fastify": "^5.1.0"
+    "fastify": "^5.1.0",
+    "hash-wasm": "^4.11.0"
   },
   "devDependencies": {
     "tsx": "^4.19.2",
