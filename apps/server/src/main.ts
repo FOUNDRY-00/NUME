@@ -1,21 +1,24 @@
 /**
  * NUME server entry point.
- * Phase 2: shared core (config, logger, errors), database pool, DB-aware
- * readiness, Prometheus metrics, and the stable error contract.
+ * Phase 3: identity module registered; migrations run at startup.
  */
-import Fastify from 'fastify';
-import type { FastifyInstance } from 'fastify';
+import Fastify from "fastify";
+import type { FastifyInstance } from "fastify";
 import {
   AppError,
+  allMigrations,
   createDbPool,
   createLogger,
   createMetrics,
+  runMigrations,
   type DbPool,
   type Logger,
   type Metrics,
-} from '@nume/core';
-import { loadConfig, type ServerConfig } from './shared/config.js';
-import { buildHealthResponse } from './health.js';
+} from "@nume/core";
+import { loadConfig, type ServerConfig } from "./shared/config.js";
+import { buildHealthResponse } from "./health.js";
+import { createIdentityService } from "./modules/identity/public-api.js";
+import { identityRoutes } from "./modules/identity/routes.js";
 
 export interface BuiltServer {
   app: FastifyInstance;
@@ -30,19 +33,18 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   const logger = createLogger(config.logLevel);
   const metrics = createMetrics();
   const startedAtMs = Date.now();
-
   const pool = config.databaseUrl ? createDbPool(config.databaseUrl) : null;
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
 
-  app.addHook('onRequest', async (request) => {
+  app.addHook("onRequest", async (request) => {
     (request as unknown as { _numeStart: bigint })._numeStart = process.hrtime.bigint();
   });
-  app.addHook('onResponse', async (request, reply) => {
+  app.addHook("onResponse", async (request, reply) => {
     const start = (request as unknown as { _numeStart?: bigint })._numeStart;
     if (start === undefined) return;
     const seconds = Number(process.hrtime.bigint() - start) / 1e9;
-    const route = request.routeOptions?.url ?? 'unmatched';
+    const route = request.routeOptions?.url ?? "unmatched";
     metrics.httpRequestDuration.observe(
       { method: request.method, route, status: String(reply.statusCode) },
       seconds,
@@ -50,30 +52,42 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     metrics.httpRequestsTotal.inc({ method: request.method, route, status: String(reply.statusCode) });
   });
 
-  app.get('/healthz', async () => buildHealthResponse(Date.now(), startedAtMs));
+  app.get("/healthz", async () => buildHealthResponse(Date.now(), startedAtMs));
 
-  app.get('/readyz', async (_request, reply) => {
+  app.get("/readyz", async (_request, reply) => {
     if (!pool) {
-      if (config.nodeEnv === 'production') {
+      if (config.nodeEnv === "production") {
         void reply.status(503);
-        return { status: 'unavailable', db: 'not_configured' };
+        return { status: "unavailable", db: "not_configured" };
       }
-      return { status: 'ready', db: 'not_configured' };
+      return { status: "ready", db: "not_configured" };
     }
     try {
       await pool.query('SELECT 1');
-      return { status: 'ready', db: 'ok' };
+      return { status: "ready", db: "ok" };
     } catch (err) {
-      logger.error('readiness database check failed', { err: String(err) });
+      logger.error("readiness database check failed", { err: String(err) });
       void reply.status(503);
-      return { status: 'unavailable', db: 'error' };
+      return { status: "unavailable", db: "error" };
     }
   });
 
-  app.get('/metrics', async (_request, reply) => {
-    void reply.type('text/plain; version=0.0.4');
+  app.get("/metrics", async (_request, reply) => {
+    void reply.type("text/plain; version=0.0.4");
     return metrics.registry.metrics();
   });
+
+  if (pool) {
+    app.addHook("onReady", async () => {
+      const applied = await runMigrations(pool, allMigrations);
+      if (applied.length > 0) logger.info("migrations applied", { count: applied.length });
+    });
+    const identity = createIdentityService(pool, { appSecret: config.appSecret });
+    void app.register(identityRoutes, {
+      service: identity,
+      secureCookies: config.nodeEnv === "production",
+    });
+  }
 
   app.setErrorHandler((err, request, reply) => {
     if (err instanceof AppError) {
@@ -84,33 +98,33 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     }
     if (err.statusCode === 400 || err.statusCode === 413 || err.statusCode === 415) {
       void reply.status(400).send({
-        error: { code: 'VALIDATION_FAILED', message: 'Invalid request', requestId: request.id },
+        error: { code: "VALIDATION_FAILED", message: "Invalid request", requestId: request.id },
       });
       return;
     }
-    logger.error('unhandled error', { err: err.message, requestId: request.id });
+    logger.error("unhandled error", { err: err.message, requestId: request.id });
     void reply.status(500).send({
-      error: { code: 'INTERNAL', message: 'Internal server error', requestId: request.id },
+      error: { code: "INTERNAL", message: "Internal server error", requestId: request.id },
     });
   });
 
-  app.addHook('onClose', async () => {
+  app.addHook("onClose", async () => {
     if (pool) await pool.end();
   });
 
   return { app, config, logger, pool, metrics };
 }
 
-const scriptPath = (process.argv[1] ?? '').replace(/\\/g, '/');
-const isDirectRun = scriptPath.endsWith('main.ts') || scriptPath.endsWith('main.js');
+const scriptPath = (process.argv[1] ?? "").replace(/\\/g, "/");
+const isDirectRun = scriptPath.endsWith("main.ts") || scriptPath.endsWith("main.js");
 
 if (isDirectRun) {
   const { app, config, logger } = buildServer();
   app
-    .listen({ port: config.port, host: '0.0.0.0' })
-    .then(() => logger.info('server started', { port: config.port, env: config.nodeEnv }))
+    .listen({ port: config.port, host: "0.0.0.0" })
+    .then(() => logger.info("server started", { port: config.port, env: config.nodeEnv }))
     .catch((err) => {
-      logger.error('failed to start', { err: String(err) });
+      logger.error("failed to start", { err: String(err) });
       process.exit(1);
     });
 }
