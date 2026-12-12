@@ -11,6 +11,8 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 - Phase 1: repository scaffold, standards, CI, health vertical slice — done.
 - Phase 2: database foundations — migrations, outbox, job queue, metrics, DB-aware readiness — done.
 - Phase 3: identity — registration, email verification, sessions, login + TOTP MFA, password recovery, profiles with privacy controls, account deletion, data export — done (email delivery deferred to notifications phase).
+- Phase 4: communities — creation, membership, role hierarchy, bans, invitations, discovery, audit — done.
+- Phase 5: content & discussion — posts (text/link/poll; media types land with Phase 11), lifecycle (draft/scheduled/lock/archive/remove), nested comments with edit history and tombstones, thread locking, subscriptions, mention events — done (ranking arrives Phase 7).
 - Phase 4: communities — creation, membership, role hierarchy (owner/admin/mod), rules, bans, invitations, discovery, per-community audit log — done.
 
 ## Stack
