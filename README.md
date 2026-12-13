@@ -14,6 +14,7 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 - Phase 4: communities — creation, membership, role hierarchy, bans, invitations, discovery, audit — done.
 - Phase 5: content & discussion — posts (text/link/poll; media types land with Phase 11), lifecycle (draft/scheduled/lock/archive/remove), nested comments with edit history and tombstones, thread locking, subscriptions, mention events — done (ranking arrives Phase 7).
 - Phase 6: voting — server-authoritative up/down/retract votes (unique per user+target), append-only integrity ledger, per-community downvote policy, contribution-score deltas, per-actor rate limiting — done (nightly score reconciliation scheduled with maintenance jobs).
+- Phase 7: feeds — latest/popular/trending/home/following with runtime-configurable ranking (time decay + engagement), per-user preferences, engagement signals, user follows — done (caching layer arrives with scale work).
 - Phase 4: communities — creation, membership, role hierarchy (owner/admin/mod), rules, bans, invitations, discovery, per-community audit log — done.
 
 ## Stack
