@@ -5,6 +5,7 @@ import { contentDiscussionMigration } from './004_content_discussion.js';
 import { votingMigration } from './005_voting.js';
 import { feedsMigration } from './006_feeds.js';
 import { searchMigration } from './007_search.js';
+import { moderationMigration } from './008_moderation.js';
 
 // Forward-only migration list. Every migration must be registered here
 // exactly once, in numeric order.
@@ -16,4 +17,5 @@ export const allMigrations = [
   votingMigration,
   feedsMigration,
   searchMigration,
+  moderationMigration,
 ];
