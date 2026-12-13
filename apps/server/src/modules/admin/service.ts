@@ -234,6 +234,17 @@ export function createAdminService(pool: DbPool) {
       return this.getSettings();
     },
 
+    async setApiKeyTier(actorId: string, keyId: string, tier: string) {
+      if (!UUID_RE.test(keyId)) throw validationError("keyId must be a valid uuid");
+      if (tier !== 'standard' && tier !== 'elevated' && tier !== 'internal') {
+        throw validationError("tier must be standard, elevated or internal");
+      }
+      const res = await pool.query("UPDATE api_keys SET tier = $2 WHERE id = $1 AND status = 'active' RETURNING id, user_id, name, tier", [keyId, tier]);
+      if (res.rows.length === 0) throw notFoundError("API key not found");
+      await writeAudit(pool, { actorId, action: 'admin.api_key.tier_changed', entity: 'api_key', entityId: keyId, meta: { tier } });
+      return { id: res.rows[0].id, userId: res.rows[0].user_id, name: res.rows[0].name, tier: res.rows[0].tier };
+    },
+
     async listEmails(opts: { status?: string; limit?: number; offset?: number }) {
       const allowed = ['queued', 'sent', 'failed'];
       if (opts.status !== undefined && !allowed.includes(opts.status)) {

@@ -10,6 +10,7 @@ import {
   createDbPool,
   createLogger,
   createMetrics,
+  createRateLimiter,
   runMigrations,
   type DbPool,
   type Logger,
@@ -37,6 +38,8 @@ import { createMediaService, IMAGE_MIMES, VIDEO_MIMES } from "./modules/media/pu
 import { mediaRoutes } from "./modules/media/routes.js";
 import { createAdminService } from "./modules/admin/public-api.js";
 import { adminRoutes } from "./modules/admin/routes.js";
+import { createDeveloperService } from "./modules/developer/public-api.js";
+import { developerRoutes } from "./modules/developer/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -146,6 +149,9 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
     const admin = createAdminService(pool);
     void app.register(adminRoutes, { admin, identity });
+
+    const developer = createDeveloperService(pool, createRateLimiter());
+    void app.register(developerRoutes, { developer, identity });
   }
 
   app.setErrorHandler((err, request, reply) => {

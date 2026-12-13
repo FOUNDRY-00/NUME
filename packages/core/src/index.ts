@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: f0b767e491883f22dc791578a1643a373017d81d)export { createLogger, type Logger, type LogLevel } from './logger.js';
+export { createLogger, type Logger, type LogLevel } from './logger.js';
 export {
   AppError,
   errorCodes,
@@ -12,6 +12,7 @@ export {
 } from './errors.js';
 export { writeAudit, type AuditEntry } from './audit.js';
 export { createDbPool, type DbPool } from './db/pool.js';
+export { createRateLimiter, type RateLimiter, type RateLimitDecision } from './ratelimit.js';
 export { runMigrations, type Migration } from './db/migrate.js';
 export { allMigrations } from './db/migrations/index.js';
 export {

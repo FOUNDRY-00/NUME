@@ -75,6 +75,13 @@ export async function adminRoutes(app: FastifyInstance, opts: AdminRoutesOptions
     throw validationError("op must be grant or revoke");
   });
 
+  app.post("/api/v1/admin/api-keys/:id/tier", async (request) => {
+    const actor = await requireActor(request, "admin");
+    const params = request.params as { id?: string };
+    const body = (request.body ?? {}) as { tier?: string };
+    return admin.setApiKeyTier(actor.userId, String(params.id ?? ""), String(body.tier ?? ""));
+  });
+
   app.get("/api/v1/admin/settings", async (request) => {
     await requireActor(request, "staff");
     return admin.getSettings();
