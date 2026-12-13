@@ -1,8 +1,19 @@
 import { foundationMigrations } from './001_foundations.js';
 import { identityMigration } from './002_identity.js';
+import { communitiesMigration } from './003_communities.js';
 import { contentDiscussionMigration } from './004_content_discussion.js';
 import { votingMigration } from './005_voting.js';
 import { feedsMigration } from './006_feeds.js';
-import { communitiesMigration } from './003_communities.js';
+import { searchMigration } from './007_search.js';
 
-export const allMigrations = [...foundationMigrations, identityMigration, communitiesMigration];
+// Forward-only migration list. Every migration must be registered here
+// exactly once, in numeric order.
+export const allMigrations = [
+  ...foundationMigrations,
+  identityMigration,
+  communitiesMigration,
+  contentDiscussionMigration,
+  votingMigration,
+  feedsMigration,
+  searchMigration,
+];

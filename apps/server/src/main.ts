@@ -1,4 +1,4 @@
-/**
+successfully downloaded text file (SHA: 2e05e3cb16121e632eabc38894693ec373c98dfe)/**
  * NUME server entry point.
  * Phase 3: identity module registered; migrations run at startup.
  */
@@ -27,6 +27,8 @@ import { createVotingService } from "./modules/voting/public-api.js";
 import { votingRoutes } from "./modules/voting/routes.js";
 import { createFeedsService } from "./modules/feeds/public-api.js";
 import { feedsRoutes } from "./modules/feeds/routes.js";
+import { createSearchService } from "./modules/search/public-api.js";
+import { searchRoutes } from "./modules/search/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -111,6 +113,9 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
     const feeds = createFeedsService(pool);
     void app.register(feedsRoutes, { feeds, identity });
+
+    const search = createSearchService(pool);
+    void app.register(searchRoutes, { search, identity });
   }
 
   app.setErrorHandler((err, request, reply) => {

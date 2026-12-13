@@ -1,4 +1,4 @@
-# NUME
+successfully downloaded text file (SHA: 565188d0988526cd32366d5d28716704e49976ff)# NUME
 
 **NUME** — a sovereign, community-driven discussion platform. *"Where Knowledge Meets Community."*
 
@@ -15,6 +15,7 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 - Phase 5: content & discussion — posts (text/link/poll; media types land with Phase 11), lifecycle (draft/scheduled/lock/archive/remove), nested comments with edit history and tombstones, thread locking, subscriptions, mention events — done (ranking arrives Phase 7).
 - Phase 6: voting — server-authoritative up/down/retract votes (unique per user+target), append-only integrity ledger, per-community downvote policy, contribution-score deltas, per-actor rate limiting — done (nightly score reconciliation scheduled with maintenance jobs).
 - Phase 7: feeds — latest/popular/trending/home/following with runtime-configurable ranking (time decay + engagement), per-user preferences, engagement signals, user follows — done (caching layer arrives with scale work).
+- Phase 8: search & discovery — Postgres full-text search over posts, comments, communities and users (generated tsvector columns + GIN indexes), filters, snippets, aggregate search, trending topics, related communities — done (search caching/typeahead arrive with scale work).
 - Phase 4: communities — creation, membership, role hierarchy (owner/admin/mod), rules, bans, invitations, discovery, per-community audit log — done.
 
 ## Stack
