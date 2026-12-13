@@ -1,4 +1,4 @@
-/**
+successfully downloaded text file (SHA: 045c5a4a557142e617193fc1037a2c9b3f94a2f7)/**
  * Shared configuration loading for the NUME server.
  * Secrets come from the environment only (SECURITY.md baseline).
  */
@@ -9,6 +9,7 @@ export interface ServerConfig {
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   databaseUrl: string | null;
   appSecret: string;
+  mediaRoot: string;
 }
 
 export class ConfigError extends Error {
@@ -46,5 +47,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     logLevel: parseLogLevel(env["LOG_LEVEL"]),
     databaseUrl: env["DATABASE_URL"] ?? null,
     appSecret: appSecret ?? "dev-only-insecure-secret",
+    mediaRoot: env["MEDIA_ROOT"] ?? "./data/media",
   };
 }

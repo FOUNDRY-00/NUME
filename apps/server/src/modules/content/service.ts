@@ -1,4 +1,4 @@
-/**
+successfully downloaded text file (SHA: c45086855e4cc5298765d5ceb263021525887d8b)/**
  * Content domain service (Phase 5): posts, lifecycle, polls.
  * Community authorization is delegated to the communities module via its
  * public API; media-backed post types arrive with the media module (Phase 11).
@@ -13,6 +13,7 @@ import {
   type DbPool,
 } from '@nume/core';
 import type { CommunitiesService } from '../communities/public-api.js';
+import type { MediaService } from '../media/public-api.js';
 
 export type PostType = "text" | "link" | "poll" | "image" | "video" | "gallery";
 export type PostStatus = "draft" | "scheduled" | "published" | "locked" | "removed" | "archived";
@@ -20,6 +21,7 @@ export type PostStatus = "draft" | "scheduled" | "published" | "locked" | "remov
 const TITLE_MAX = 300;
 const BODY_MAX = 40_000;
 const LIST_LIMIT_MAX = 50;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function validatePostInput(input: {
   type: PostType;
@@ -27,6 +29,7 @@ export function validatePostInput(input: {
   body?: string;
   url?: string | null;
   pollOptions?: string[] | null;
+  mediaIds?: string[] | null;
 }): void {
   const title = input.title.trim();
   if (title.length < 1 || title.length > TITLE_MAX) {
@@ -50,9 +53,18 @@ export function validatePostInput(input: {
       throw validationError("Poll options must be 1-100 characters");
     }
   }
-  if (input.type === "image" || input.type === "video" || input.type === "gallery") {
-    // Honest deferral: media uploads land with the media module (Phase 11).
-    throw validationError("Media posts require the media pipeline (planned Phase 11)");
+  const MEDIA_TYPES: PostType[] = ["image", "video", "gallery"];
+  const mediaIds = input.mediaIds ?? [];
+  if (MEDIA_TYPES.includes(input.type)) {
+    if (mediaIds.length < 1 || mediaIds.length > 10) {
+      throw validationError("Media posts require between 1 and 10 media attachments (upload via /api/v1/media)");
+    }
+    if (mediaIds.some((id) => !UUID_RE.test(id))) throw validationError("mediaIds must be valid uuids");
+    if ((input.type === "image" || input.type === "video") && mediaIds.length !== 1) {
+      throw validationError("Image and video posts require exactly 1 media attachment");
+    }
+  } else if (mediaIds.length > 0) {
+    throw validationError("mediaIds are only allowed on image, video and gallery posts");
   }
 }
 
@@ -68,10 +80,11 @@ export function buildDiff(before: Record<string, unknown>, after: Record<string,
 
 export interface ContentServiceOptions {
   communities: CommunitiesService;
+  media?: MediaService;
 }
 
 export function createContentService(pool: DbPool, options: ContentServiceOptions) {
-  const { communities } = options;
+  const { communities, media } = options;
 
   async function getPostRow(postId: string) {
     const res = await pool.query<{
@@ -139,6 +152,7 @@ export function createContentService(pool: DbPool, options: ContentServiceOption
       body?: string;
       url?: string | null;
       pollOptions?: string[] | null;
+      mediaIds?: string[] | null;
       nsfw?: boolean;
       spoiler?: boolean;
       status?: "draft" | "scheduled" | "published";
@@ -149,6 +163,12 @@ export function createContentService(pool: DbPool, options: ContentServiceOption
       if (!communityId) throw notFoundError("Community not found");
       const canPost = await communities.canPost(communityId, actorId);
       if (!canPost) throw forbiddenError("You cannot post in this community");
+      const isMediaPost = input.type === "image" || input.type === "video" || input.type === "gallery";
+      const postMediaIds = input.mediaIds ?? [];
+      if (isMediaPost) {
+        if (!media) throw validationError("Media pipeline is not configured on this server");
+        await media.assertUsableMedia(actorId, postMediaIds);
+      }
 
       let status: PostStatus = "published";
       let scheduledFor: Date | null = null;
@@ -193,6 +213,11 @@ export function createContentService(pool: DbPool, options: ContentServiceOption
               await client.query('INSERT INTO poll_options (post_id, ordinal, text) VALUES ($1, $2, $3)', [postId, i, opts[i]]);
             }
           }
+          if (isMediaPost) {
+            for (let i = 0; i < postMediaIds.length; i++) {
+              await client.query('INSERT INTO post_media (post_id, media_id, ordinal) VALUES ($1, $2, $3)', [postId, postMediaIds[i], i]);
+            }
+          }
           await enqueueOutbox(client, 'post.created', { postId, communityId, authorId: actorId, type: input.type, status });
           await writeAudit(client, { actorId, action: "post.created", entity: "post", entityId: postId });
           await client.query('COMMIT');
@@ -217,11 +242,22 @@ export function createContentService(pool: DbPool, options: ContentServiceOption
     async getPost(postId: string, viewerId: string | null) {
       const post = await requireVisiblePost(postId, viewerId);
       const base = toApi(post);
+      if (post.type === "image" || post.type === "video" || post.type === "gallery") {
+        return { ...base, media: await this.getPostMedia(postId) };
+      }
       if (post.type === "poll") {
         const poll = await this.getPoll(postId, viewerId);
         return { ...base, poll };
       }
       return base;
+    },
+
+    async getPostMedia(postId: string) {
+      const res = await pool.query<{ media_id: string; mime: string; byte_size: string | number }>(
+        "SELECT pm.media_id, mf.mime, mf.byte_size FROM post_media pm JOIN media_files mf ON mf.id = pm.media_id WHERE pm.post_id = $1 AND mf.status = 'ready' ORDER BY pm.ordinal",
+        [postId],
+      );
+      return res.rows.map((r) => ({ id: r.media_id, mime: r.mime, byteSize: Number(r.byte_size) }));
     },
 
     async listCommunityPosts(

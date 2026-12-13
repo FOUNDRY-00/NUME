@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: d2061552cbc51c48684d4b0131d9fe9b07cdcd68)successfully downloaded text file (SHA: 571e05ba4af7bc9669b27406abac6a21285b2c29)successfully downloaded text file (SHA: 2e05e3cb16121e632eabc38894693ec373c98dfe)/**
+successfully downloaded text file (SHA: 55e276e125221450793cd659c23495faea08fcef)successfully downloaded text file (SHA: d2061552cbc51c48684d4b0131d9fe9b07cdcd68)successfully downloaded text file (SHA: 571e05ba4af7bc9669b27406abac6a21285b2c29)successfully downloaded text file (SHA: 2e05e3cb16121e632eabc38894693ec373c98dfe)/**
  * NUME server entry point.
  * Phase 3: identity module registered; migrations run at startup.
  */
@@ -33,6 +33,8 @@ import { createModerationService } from "./modules/moderation/public-api.js";
 import { moderationRoutes } from "./modules/moderation/routes.js";
 import { createNotificationsService } from "./modules/notifications/public-api.js";
 import { notificationsRoutes } from "./modules/notifications/routes.js";
+import { createMediaService, IMAGE_MIMES, VIDEO_MIMES } from "./modules/media/public-api.js";
+import { mediaRoutes } from "./modules/media/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -126,6 +128,19 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
     const notifications = createNotificationsService(pool);
     void app.register(notificationsRoutes, { notifications, identity });
+
+    for (const mime of IMAGE_MIMES) {
+      app.addContentTypeParser(mime, { parseAs: "buffer", bodyLimit: 10 * 1024 * 1024 }, (_request, body, done) => {
+        done(null, body);
+      });
+    }
+    for (const mime of VIDEO_MIMES) {
+      app.addContentTypeParser(mime, { parseAs: "buffer", bodyLimit: 200 * 1024 * 1024 }, (_request, body, done) => {
+        done(null, body);
+      });
+    }
+    const media = createMediaService(pool, { mediaRoot: config.mediaRoot, communities });
+    void app.register(mediaRoutes, { media, identity });
   }
 
   app.setErrorHandler((err, request, reply) => {

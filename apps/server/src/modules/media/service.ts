@@ -1,0 +1,95 @@
+/**
+ * Media pipeline (Phase 11): uploads, downloads, attachment checks.
+ * Bytes are stored on a server-owned filesystem volume; metadata in
+ * Postgres. Client-declared types are verified against magic bytes.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { forbiddenError, notFoundError, validationError, type DbPool } from "@nume/core";
+import type { CommunitiesService } from "../communities/public-api.js";
+import { sniffMime, storagePathFor, validateUpload } from "./storage.js";
+
+export interface MediaServiceOptions {
+  mediaRoot: string;
+  communities: CommunitiesService;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidMediaId(raw: unknown): raw is string {
+  return typeof raw === "string" && UUID_RE.test(raw);
+}
+
+export function createMediaService(pool: DbPool, options: MediaServiceOptions) {
+  const { mediaRoot, communities } = options;
+
+  return {
+    async upload(userId: string, input: { mime: unknown; bytes: unknown }) {
+      const bytes = input.bytes;
+      if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw validationError("Request body must be raw media bytes");
+      const check = validateUpload(input.mime, bytes.length);
+      const sniffed = sniffMime(bytes);
+      if (sniffed !== check.mime) throw validationError("File contents do not match the declared media type");
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const id = randomUUID();
+      const rel = storagePathFor(check.kind, sha256, id);
+      const abs = join(mediaRoot, rel);
+      await mkdir(join(mediaRoot, check.kind, sha256.slice(0, 2)), { recursive: true });
+      await writeFile(abs, bytes);
+      const res = await pool.query<{ id: string }>(
+        "INSERT INTO media_files (owner_id, kind, mime, byte_size, sha256, storage_path) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+        [userId, check.kind, check.mime, bytes.length, sha256, rel],
+      );
+      const row = res.rows[0];
+      if (!row) throw new Error("media insert failed");
+      return { mediaId: row.id, kind: check.kind, mime: check.mime, byteSize: bytes.length, sha256 };
+    },
+
+    /** Called by the content module before attaching media to a post. */
+    async assertUsableMedia(userId: string, mediaIds: string[]): Promise<void> {
+      for (const id of mediaIds) {
+        const res = await pool.query<{ owner_id: string; status: string }>("SELECT owner_id, status FROM media_files WHERE id = $1", [id]);
+        const row = res.rows[0];
+        if (!row || row.status !== "ready") throw validationError("Media attachment not found: " + id);
+        if (row.owner_id !== userId) throw forbiddenError("You can only attach your own media");
+      }
+    },
+
+    /** Owner-only unless the media is attached to a post the viewer can see. */
+    async openForViewer(mediaId: string, viewerId: string) {
+      const res = await pool.query<{ id: string; owner_id: string; kind: string; mime: string; byte_size: string | number; storage_path: string; status: string }>(
+        "SELECT id, owner_id, kind, mime, byte_size, storage_path, status FROM media_files WHERE id = $1",
+        [mediaId],
+      );
+      const row = res.rows[0];
+      if (!row || row.status !== "ready") throw notFoundError("Media not found");
+      if (row.owner_id !== viewerId) {
+        const att = await pool.query<{ community_id: string }>(
+          "SELECT p.community_id FROM post_media pm JOIN posts p ON p.id = pm.post_id WHERE pm.media_id = $1 LIMIT 1",
+          [mediaId],
+        );
+        const cid = att.rows[0]?.community_id ?? null;
+        const allowed = cid ? await communities.canView(cid, viewerId) : false;
+        if (!allowed) throw forbiddenError("No access to this media");
+      }
+      const bytes = await readFile(join(mediaRoot, row.storage_path));
+      return { id: row.id, kind: row.kind, mime: row.mime, byteSize: Number(row.byte_size), bytes };
+    },
+
+    async remove(userId: string, mediaId: string) {
+      const res = await pool.query<{ owner_id: string; storage_path: string; status: string }>(
+        "SELECT owner_id, storage_path, status FROM media_files WHERE id = $1",
+        [mediaId],
+      );
+      const row = res.rows[0];
+      if (!row || row.status !== "ready") throw notFoundError("Media not found");
+      if (row.owner_id !== userId) throw forbiddenError("You can only delete your own media");
+      await pool.query("UPDATE media_files SET status = 'deleted' WHERE id = $1", [mediaId]);
+      await unlink(join(mediaRoot, row.storage_path)).catch(() => undefined);
+      return { deleted: true };
+    },
+  };
+}
+
+export type MediaService = ReturnType<typeof createMediaService>;

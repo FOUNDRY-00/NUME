@@ -1,4 +1,4 @@
-/** HTTP layer for the content and discussion modules (API v1). */
+successfully downloaded text file (SHA: 58b1ab97023aa71e3f4824be1a485d1cd6eaea92)/** HTTP layer for the content and discussion modules (API v1). */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { unauthenticatedError } from "@nume/core";
 import type { IdentityService } from "../identity/public-api.js";
@@ -58,6 +58,7 @@ export async function contentRoutes(app: FastifyInstance, opts: ContentRoutesOpt
       body?: string;
       url?: string;
       pollOptions?: string[];
+      mediaIds?: string[];
       nsfw?: boolean;
       spoiler?: boolean;
       status?: "draft" | "scheduled" | "published";
@@ -70,6 +71,7 @@ export async function contentRoutes(app: FastifyInstance, opts: ContentRoutesOpt
       body: body.body,
       url: body.url ?? null,
       pollOptions: body.pollOptions ?? null,
+      mediaIds: body.mediaIds ?? null,
       nsfw: body.nsfw,
       spoiler: body.spoiler,
       status: body.status,

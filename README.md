@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 4c124ec35e9ae14f776d8f9b02a74527a424ff98)successfully downloaded text file (SHA: af19038379fb11a2b421dfdfd5d51a89a6060869)successfully downloaded text file (SHA: 565188d0988526cd32366d5d28716704e49976ff)# NUME
+successfully downloaded text file (SHA: 4f91c6379cb12625db5d04410f0ec79dd2e4af4c)successfully downloaded text file (SHA: 4c124ec35e9ae14f776d8f9b02a74527a424ff98)successfully downloaded text file (SHA: af19038379fb11a2b421dfdfd5d51a89a6060869)successfully downloaded text file (SHA: 565188d0988526cd32366d5d28716704e49976ff)# NUME
 
 **NUME** — a sovereign, community-driven discussion platform. *"Where Knowledge Meets Community."*
 
@@ -18,6 +18,7 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 - Phase 8: search & discovery — Postgres full-text search over posts, comments, communities and users (generated tsvector columns + GIN indexes), filters, snippets, aggregate search, trending topics, related communities — done (search caching/typeahead arrive with scale work).
 - Phase 9: moderation — community-scoped reports, moderator queue, actions (remove/lock content, ban users), action log, and appeals with reversible decisions — done (platform-wide staff tooling arrives with the trust & safety phase).
 - Phase 10: notifications — outbox-projected inbox (mentions, replies, follows, moderation actions, appeal decisions), unread state, per-type preferences — done (email/push delivery and vote notifications arrive with later phases).
+- Phase 11: media pipeline — self-hosted uploads (filesystem volume + Postgres metadata, no third-party storage), magic-byte type verification, size limits, owner-gated downloads that open up once media is attached to a visible post, image/video/gallery post types with 1-10 attachments — done (virus scanning, thumbnails/transcoding and avatar wiring arrive with later phases).
 - Phase 4: communities — creation, membership, role hierarchy (owner/admin/mod), rules, bans, invitations, discovery, per-community audit log — done.
 
 ## Stack
