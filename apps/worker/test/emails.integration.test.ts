@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { createConsoleMailTransport, createDbPool, createOutboxDispatcher, enqueueOutbox, type DbPool, type MailTransport } from '@nume/core';
 import { buildServer } from '../../server/src/main.js';
-import { createEmailHandlers } from '../src/emails.js';
+import { createEmailHandlers, createEmailRescuer } from '../src/emails.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const d = hasDb ? describe : describe.skip;
@@ -90,14 +90,37 @@ d("email delivery (Phase 12, worker)", () => {
       },
     };
     await dispatchOutbox(broken);
-    const res = await db.query<{ status: string; error: string | null }>(
-      "SELECT status, error FROM email_messages WHERE recipient = $1",
+    let row = (await db.query<{ status: string; attempts: number; error: string | null }>(
+      "SELECT status, attempts, error FROM email_messages WHERE recipient = $1",
       ["broken_" + suffix + "@example.com"],
-    );
-    const row = res.rows[0] as { status: string; error: string | null } | undefined;
+    )).rows[0] as { status: string; attempts: number; error: string | null } | undefined;
     expect(row).toBeTruthy();
-    expect(row?.status).toBe("failed");
+    expect(row?.status).toBe("queued"); // first failure re-queues for retry
+    expect(row?.attempts).toBe(1);
     expect(row?.error).toContain("relay down");
+
+    const rescuer = createEmailRescuer(db, broken, { immediate: true });
+    for (let i = 0; i < 5; i += 1) {
+      await rescuer.rescueDue();
+    }
+    row = (await db.query<{ status: string; attempts: number; error: string | null }>(
+      "SELECT status, attempts, error FROM email_messages WHERE recipient = $1",
+      ["broken_" + suffix + "@example.com"],
+    )).rows[0] as { status: string; attempts: number; error: string | null } | undefined;
+    expect(row?.status).toBe("failed");
+    expect(row?.attempts).toBeGreaterThanOrEqual(5);
+
+    // recovery: a healthy transport rescues a freshly queued message.
+    await enqueueOutbox(db, "user.verification_email.requested", { userId, email: "recovered_" + suffix + "@example.com", token: "tok" });
+    await dispatchOutbox(broken); // queued with backoff
+    const healthy = createEmailRescuer(db, createConsoleMailTransport(() => undefined), { immediate: true });
+    const rescued = await healthy.rescueDue();
+    expect(rescued).toBeGreaterThanOrEqual(1);
+    const healed = (await db.query<{ status: string }>(
+      "SELECT status FROM email_messages WHERE recipient = $1",
+      ["recovered_" + suffix + "@example.com"],
+    )).rows[0] as { status: string } | undefined;
+    expect(healed?.status).toBe("sent");
   });
 
   it("ignores malformed payloads", async () => {

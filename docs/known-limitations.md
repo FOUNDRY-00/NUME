@@ -1,0 +1,37 @@
+# NUME Known Limitations (v1 / open beta)
+
+Maintained per the roadmap risk register (R12: overclaiming readiness).
+
+## Architecture
+
+- Single-region, single-node deployment. Scale-out (read replicas, shared
+  cache, shared rate-limit store) is future work.
+- Ranking tuned for moderate scale; the runtime-configurable engine (Phase 7)
+  is the tuning surface, not a personalization ML system.
+- No federation. NUME is sovereign and self-hosted by design.
+
+## Messaging & notifications
+
+- Notifications are in-product only; email covers verification, password
+  recovery and (via outbox) transactional mail. No push notifications.
+- Direct messaging is not E2E encrypted (roadmap: explicit v1 limitation).
+
+## Content & media
+
+- Thumbnails, transcoding and virus scanning are not implemented; uploads
+  are type-verified by magic bytes and size-limited only.
+- Avatars are stored but not yet wired into profiles.
+
+## Operations
+
+- Vote-score reconciliation and retention sweeps run in the worker; there
+  is no scheduling UI (operated via env/deployment).
+- Email retry is capped at 5 attempts; bounce/complaint (suppression-list)
+  handling is not implemented.
+- The API returns verification/reset tokens in non-production environments;
+  removed with the web client phase.
+
+## Trust & safety
+
+- Moderation is human-powered; there are no automated spam classifiers.
+- CAPTCHA/proof-of-work anti-flood lands before open registration at scale.

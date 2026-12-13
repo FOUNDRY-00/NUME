@@ -21,6 +21,7 @@ import {
 import { createNotificationHandlers } from './notifications.js';
 import { createEmailHandlers } from './emails.js';
 import { createMaintenanceService } from './maintenance.js';
+import { createEmailRescuer, type EmailRescuer } from './emails.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
 
@@ -30,6 +31,7 @@ export interface WorkerOptions {
   outboxHandlers?: Record<string, OutboxHandler>;
   jobHandlers?: Record<string, JobHandler>;
   maintenanceIntervalMs?: number;
+  emailRescuer?: EmailRescuer;
   logger?: Logger;
 }
 
@@ -41,7 +43,9 @@ export class Worker {
   private readonly jobHandlers: Record<string, JobHandler>;
   private readonly maintenanceIntervalMs: number;
   private readonly maintenance: { sweep(): Promise<Record<string, number>> };
+  private readonly emailRescuer: EmailRescuer | null;
   private lastSweepMs = 0;
+  private lastRescueMs = 0;
   private stopping = false;
   private wakeup: (() => void) | null = null;
 
@@ -53,6 +57,7 @@ export class Worker {
     this.jobHandlers = options.jobHandlers ?? {};
     this.maintenanceIntervalMs = options.maintenanceIntervalMs ?? 60000;
     this.maintenance = createMaintenanceService(this.pool);
+    this.emailRescuer = options.emailRescuer ?? null;
   }
 
   async runOnce(): Promise<{ outbox: number; jobs: number }> {
@@ -89,6 +94,16 @@ export class Worker {
         await this.runOnce();
       } catch (err) {
         this.logger.error('worker loop error', { err: String(err) });
+      }
+      // Phase 16: rescue queued emails whose backoff has elapsed.
+      if (this.emailRescuer && Date.now() - this.lastRescueMs >= 30000) {
+        this.lastRescueMs = Date.now();
+        try {
+          const rescued = await this.emailRescuer.rescueDue();
+          if (rescued > 0) this.logger.info('emails rescued', { count: rescued });
+        } catch (err) {
+          this.logger.error('email rescue failed', { err: String(err) });
+        }
       }
       // Phase 15: periodic retention sweep (bounded deletes).
       if (Date.now() - this.lastSweepMs >= this.maintenanceIntervalMs) {
@@ -148,6 +163,7 @@ if (isDirectRun) {
     databaseUrl,
     logger,
     outboxHandlers: { ...createNotificationHandlers(pool), ...createEmailHandlers(pool, emailTransport) },
+    emailRescuer: createEmailRescuer(pool, emailTransport),
   });
   process.on('SIGTERM', () => worker.stop());
   process.on('SIGINT', () => worker.stop());

@@ -1,12 +1,22 @@
 /**
- * Email delivery (Phase 12): renders identity outbox events into MIME
- * messages via a MailTransport and journals every attempt in
- * email_messages (queued -> sent/failed).
+ * Email delivery (Phase 12; retry/backoff added Phase 16): renders
+ * identity outbox events into MIME messages via a MailTransport and
+ * journals every attempt in email_messages. Failed sends are retried
+ * with exponential backoff until MAX_ATTEMPTS, then marked failed.
  */
 import type { DbPool, MailTransport, OutboxEvent, OutboxHandler } from '@nume/core';
 
+export const MAX_ATTEMPTS = 5;
+const BACKOFF_BASE_SECONDS = 30;
+const BACKOFF_CAP_SECONDS = 3600;
+
+export function backoffSeconds(attempt: number): number {
+  const raw = BACKOFF_BASE_SECONDS * Math.pow(2, Math.max(0, attempt - 1));
+  return Math.min(raw, BACKOFF_CAP_SECONDS);
+}
+
 export function escapeHtml(raw: string): string {
-  return raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 export interface EmailTemplate {
@@ -18,16 +28,16 @@ export interface EmailTemplate {
 export function renderVerificationEmail(input: { email: string; token: string; baseUrl: string }): EmailTemplate {
   const url = input.baseUrl + '/verify-email?token=' + encodeURIComponent(input.token);
   const subject = 'Verify your NUME account';
-  const text = 'Welcome to NUME.\n\nConfirm your email address (' + input.email + ') by opening:\n' + url + '\n\nIf you did not sign up, ignore this message.';
-  const html = '<p>Welcome to <strong>NUME</strong>.</p><p>Confirm your email address (' + escapeHtml(input.email) + ') by <a href="' + url + '">verifying your account</a>.</p>';
+  const text = "Welcome to NUME.\n\nConfirm your email address (" + input.email + ") by opening:\n" + url + "\n\nIf you did not sign up, ignore this message.";
+  const html = "<p>Welcome to <strong>NUME</strong>.</p><p>Confirm your email address (" + escapeHtml(input.email) + ") by <a href=\"" + url + "\">verifying your account</a>.</p>";
   return { subject, text, html };
 }
 
 export function renderPasswordResetEmail(input: { token: string; baseUrl: string }): EmailTemplate {
   const url = input.baseUrl + '/reset-password?token=' + encodeURIComponent(input.token);
   const subject = 'Reset your NUME password';
-  const text = 'A password reset was requested for your NUME account.\n\nOpen:\n' + url + '\n\nIf you did not request this, ignore this message.';
-  const html = '<p>A password reset was requested for your <strong>NUME</strong> account.</p><p><a href="' + url + '">Choose a new password</a>. If you did not request this, ignore this message.</p>';
+  const text = "A password reset was requested for your NUME account.\n\nOpen:\n" + url + "\n\nIf you did not request this, ignore this message.";
+  const html = "<p>A password reset was requested for your <strong>NUME</strong> account.</p><p><a href=\"" + url + "\">Choose a new password</a>. If you did not request this, ignore this message.</p>";
   return { subject, text, html };
 }
 
@@ -49,7 +59,21 @@ async function queueAndSend(pool: DbPool, transport: MailTransport, input: Deliv
     await transport.send({ to: input.recipient, subject: input.message.subject, text: input.message.text, html: input.message.html });
     await pool.query("UPDATE email_messages SET status = 'sent', transport = $2, sent_at = now() WHERE id = $1", [row.id, transport.name]);
   } catch (err) {
-    await pool.query("UPDATE email_messages SET status = 'failed', transport = $2, error = $3 WHERE id = $1", [row.id, transport.name, String(err)]);
+    // Phase 16: exponential backoff. Keep the message queued for the
+    // rescuer until MAX_ATTEMPTS is exhausted, then fail it terminally.
+    const bumped = await pool.query<{ attempts: number }>(
+      "UPDATE email_messages SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts",
+      [row.id],
+    );
+    const attempt = Number(bumped.rows[0]?.attempts ?? 1);
+    if (attempt < MAX_ATTEMPTS) {
+      await pool.query(
+        "UPDATE email_messages SET status = 'queued', transport = $2, error = $3, next_attempt_at = now() + ($4 || ' seconds')::interval WHERE id = $1",
+        [row.id, transport.name, String(err), String(backoffSeconds(attempt))],
+      );
+    } else {
+      await pool.query("UPDATE email_messages SET status = 'failed', transport = $2, error = $3 WHERE id = $1", [row.id, transport.name, String(err)]);
+    }
   }
   return row.id;
 }
@@ -84,6 +108,74 @@ export function createEmailHandlers(
         message: renderPasswordResetEmail({ token: p.token, baseUrl }),
         payload: { userId: p.userId },
       });
+    },
+  };
+}
+
+function renderStored(pool: DbPool, template: string, payload: Record<string, unknown>, baseUrl: string): EmailTemplate | null {
+  if (template === 'user.verification_email') {
+    const p = payload as { email?: string; token?: string };
+    if (!p.email || !p.token) return null;
+    return renderVerificationEmail({ email: p.email, token: p.token, baseUrl });
+  }
+  if (template === 'user.password_reset') {
+    const p = payload as { token?: string };
+    if (!p.token) return null;
+    return renderPasswordResetEmail({ token: p.token, baseUrl });
+  }
+  return null;
+}
+
+export function createEmailRescuer(
+  pool: DbPool,
+  transport: MailTransport,
+  options: { baseUrl?: string; immediate?: boolean } = {},
+) {
+  const baseUrl = options.baseUrl ?? 'https://nume.local';
+  return {
+    /** Re-send queued messages whose backoff has elapsed. Returns the sent count. */
+    async rescueDue(limit = 20): Promise<number> {
+      const due = options.immediate
+        ? await pool.query<{ id: string; recipient: string; template: string; payload: Record<string, unknown> }>(
+            "SELECT id, recipient, template, payload FROM email_messages WHERE status = 'queued' AND attempts > 0 ORDER BY created_at LIMIT $1",
+            [limit],
+          )
+        : await pool.query<{ id: string; recipient: string; template: string; payload: Record<string, unknown> }>(
+            "SELECT id, recipient, template, payload FROM email_messages WHERE status = 'queued' AND attempts > 0 AND (next_attempt_at IS NULL OR next_attempt_at <= now()) ORDER BY next_attempt_at LIMIT $1",
+            [limit],
+          );
+      let sent = 0;
+      for (const row of due.rows) {
+        const message = renderStored(pool, row.template, row.payload ?? {}, baseUrl);
+        if (!message) {
+          // Unrenderable stale row: fail it so it never blocks the queue.
+          await pool.query("UPDATE email_messages SET status = 'failed', error = 'unrenderable template payload' WHERE id = $1", [row.id]);
+          continue;
+        }
+        const claim = await pool.query<{ id: string }>(
+          "UPDATE email_messages SET attempts = attempts + 1 WHERE id = $1 AND status = 'queued' RETURNING id",
+          [row.id],
+        );
+        if (claim.rows.length === 0) continue;
+        try {
+          await transport.send({ to: row.recipient, subject: message.subject, text: message.text, html: message.html });
+          await pool.query("UPDATE email_messages SET status = 'sent', transport = $2, sent_at = now() WHERE id = $1", [row.id, transport.name]);
+          sent += 1;
+        } catch (err) {
+          const attempt = Number(
+            (await pool.query<{ attempts: number }>('SELECT attempts FROM email_messages WHERE id = $1', [row.id])).rows[0]?.attempts ?? MAX_ATTEMPTS,
+          );
+          if (attempt < MAX_ATTEMPTS) {
+            await pool.query(
+              "UPDATE email_messages SET transport = $2, error = $3, next_attempt_at = now() + ($4 || ' seconds')::interval WHERE id = $1",
+              [row.id, transport.name, String(err), String(backoffSeconds(attempt))],
+            );
+          } else {
+            await pool.query("UPDATE email_messages SET status = 'failed', transport = $2, error = $3 WHERE id = $1", [row.id, transport.name, String(err)]);
+          }
+        }
+      }
+      return sent;
     },
   };
 }

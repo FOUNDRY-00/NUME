@@ -218,4 +218,18 @@ if (isDirectRun) {
       logger.error("failed to start", { err: String(err) });
       process.exit(1);
     });
+  // Phase 16: graceful shutdown — stop accepting connections, drain
+  // in-flight requests, close the pool (onClose hook).
+  const shutdown = async (signal: string) => {
+    logger.info("shutting down", { signal });
+    try {
+      await app.close();
+      process.exit(0);
+    } catch (err) {
+      logger.error("shutdown failed", { err: String(err) });
+      process.exit(1);
+    }
+  };
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
 }

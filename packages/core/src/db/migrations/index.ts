@@ -11,6 +11,7 @@ import { mediaMigration } from './010_media.js';
 import { emailMigration } from './011_email_messages.js';
 import { adminPlatformMigration } from './012_admin_platform.js';
 import { developerApiMigration } from './013_developer_api.js';
+import { emailRetryMigration } from './014_email_retries.js';
 
 // Forward-only migration list. Every migration must be registered here
 // exactly once, in numeric order.
@@ -28,4 +29,5 @@ export const allMigrations = [
   emailMigration,
   adminPlatformMigration,
   developerApiMigration,
+  emailRetryMigration,
 ];
