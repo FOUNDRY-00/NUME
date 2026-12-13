@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 64262ce1bf932875f512120adf1eb49c01b7239b)/**
+successfully downloaded text file (SHA: 1dddbe1e3e01f0e1c7c504899772c25f65874bab)successfully downloaded text file (SHA: 64262ce1bf932875f512120adf1eb49c01b7239b)/**
  * NUME background worker.
  * Phase 2: outbox dispatcher and job-queue loops with graceful shutdown.
  * Domain handlers (notifications, search indexing, media) register here in
@@ -15,8 +15,11 @@ import {
   type JobRecord,
   type Logger,
   type OutboxHandler,
+  createConsoleMailTransport,
+  createSmtpsMailTransport,
 } from '@nume/core';
 import { createNotificationHandlers } from './notifications.js';
+import { createEmailHandlers } from './emails.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
 
@@ -114,7 +117,20 @@ if (isDirectRun) {
   }
   const logger = createLogger(process.env['LOG_LEVEL'] === 'debug' ? 'debug' : 'info');
   const pool = createDbPool(databaseUrl);
-  const worker = new Worker({ databaseUrl, logger, outboxHandlers: createNotificationHandlers(pool) });
+  const emailTransport = process.env['SMTP_HOST']
+    ? createSmtpsMailTransport({
+        host: process.env['SMTP_HOST'],
+        port: Number(process.env['SMTP_PORT'] ?? '465'),
+        sender: process.env['MAIL_FROM'] ?? 'no-reply@nume.local',
+        user: process.env['SMTP_USER'],
+        pass: process.env['SMTP_PASS'],
+      })
+    : createConsoleMailTransport((line) => logger.info(line));
+  const worker = new Worker({
+    databaseUrl,
+    logger,
+    outboxHandlers: { ...createNotificationHandlers(pool), ...createEmailHandlers(pool, emailTransport) },
+  });
   process.on('SIGTERM', () => worker.stop());
   process.on('SIGINT', () => worker.stop());
   void worker.run();

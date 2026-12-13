@@ -1,4 +1,4 @@
-export { createLogger, type Logger, type LogLevel } from './logger.js';
+successfully downloaded text file (SHA: f0b767e491883f22dc791578a1643a373017d81d)export { createLogger, type Logger, type LogLevel } from './logger.js';
 export {
   AppError,
   errorCodes,
@@ -30,3 +30,12 @@ export {
   type JobRecord,
 } from './queue.js';
 export { createMetrics, type Metrics } from './metrics.js';
+export {
+  createConsoleMailTransport,
+  createSmtpsMailTransport,
+  buildMimeMessage,
+  parseSmtpReply,
+  type MailMessage,
+  type MailTransport,
+  type SmtpOptions,
+} from './mailer.js';
