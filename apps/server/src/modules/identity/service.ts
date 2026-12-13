@@ -122,6 +122,13 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
       }
       const pwProblem = validatePasswordStrength(input.password, email, username);
       if (pwProblem) throw validationError(pwProblem);
+      // Phase 13: platform-level registration gate (platform_config).
+      const regOpen = await pool.query<{ value: boolean }>(
+        "SELECT value FROM platform_config WHERE key = 'registration_open'",
+      );
+      if (regOpen.rows.length > 0 && regOpen.rows[0].value === false) {
+        throw forbiddenError("Registration is currently closed");
+      }
       const passwordHash = await hashPassword(input.password);
       try {
         return await inTx(async (client) => {

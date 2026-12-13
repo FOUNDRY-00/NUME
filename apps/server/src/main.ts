@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 55e276e125221450793cd659c23495faea08fcef)successfully downloaded text file (SHA: d2061552cbc51c48684d4b0131d9fe9b07cdcd68)successfully downloaded text file (SHA: 571e05ba4af7bc9669b27406abac6a21285b2c29)successfully downloaded text file (SHA: 2e05e3cb16121e632eabc38894693ec373c98dfe)/**
+/**
  * NUME server entry point.
  * Phase 3: identity module registered; migrations run at startup.
  */
@@ -35,6 +35,8 @@ import { createNotificationsService } from "./modules/notifications/public-api.j
 import { notificationsRoutes } from "./modules/notifications/routes.js";
 import { createMediaService, IMAGE_MIMES, VIDEO_MIMES } from "./modules/media/public-api.js";
 import { mediaRoutes } from "./modules/media/routes.js";
+import { createAdminService } from "./modules/admin/public-api.js";
+import { adminRoutes } from "./modules/admin/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -141,6 +143,9 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     }
     const media = createMediaService(pool, { mediaRoot: config.mediaRoot, communities });
     void app.register(mediaRoutes, { media, identity });
+
+    const admin = createAdminService(pool);
+    void app.register(adminRoutes, { admin, identity });
   }
 
   app.setErrorHandler((err, request, reply) => {
