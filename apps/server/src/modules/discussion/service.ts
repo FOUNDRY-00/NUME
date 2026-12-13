@@ -121,6 +121,11 @@ export function createDiscussionService(pool: DbPool, options: DiscussionService
           }
           await writeAudit(client, { actorId, action: "comment.created", entity: "comment", entityId: commentId });
           await client.query('COMMIT');
+          await client.query(
+            "INSERT INTO feed_signals (user_id, community_id, engagement_score) VALUES ($1, $2, 1) " +
+              "ON CONFLICT (user_id, community_id) DO UPDATE SET engagement_score = feed_signals.engagement_score + 1, updated_at = now()",
+            [actorId, post.community_id],
+          );
           return { commentId, createdAt: inserted.rows[0]!.created_at, depth };
         } catch (err) {
           await client.query('ROLLBACK');

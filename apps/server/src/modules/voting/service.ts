@@ -134,6 +134,11 @@ export function createVotingService(pool: DbPool, options: VotingServiceOptions)
           await enqueueOutbox(client, 'vote.' + action, { actorId, target, targetId, value: newValue, delta, authorId: info.authorId });
           await writeAudit(client, { actorId, action: "vote." + action, entity: target, entityId: targetId });
           await client.query('COMMIT');
+          await pool.query(
+            "INSERT INTO feed_signals (user_id, community_id, engagement_score) VALUES ($1, $2, 1) " +
+              "ON CONFLICT (user_id, community_id) DO UPDATE SET engagement_score = feed_signals.engagement_score + 1, updated_at = now()",
+            [actorId, info.communityId],
+          );
           const score = await getScore(info.table, targetId);
           return { value: newValue ?? 0, score, unchanged: false };
         } catch (err) {

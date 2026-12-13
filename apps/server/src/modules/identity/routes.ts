@@ -162,6 +162,23 @@ export async function identityRoutes(app: FastifyInstance, opts: IdentityRoutesO
     return service.disableMfa(session.userId, String(body.password ?? ""));
   });
 
+  app.post("/api/v1/users/:username/follow", async (request) => {
+    const { session } = await requireAuth(request);
+    const params = request.params as { username?: string };
+    return service.followUser(session.userId, String(params.username ?? ""));
+  });
+
+  app.delete("/api/v1/users/:username/follow", async (request) => {
+    const { session } = await requireAuth(request);
+    const params = request.params as { username?: string };
+    return service.unfollowUser(session.userId, String(params.username ?? ""));
+  });
+
+  app.get("/api/v1/me/following", async (request) => {
+    const { session } = await requireAuth(request);
+    const query = request.query as { limit?: string };
+    return service.listFollowing(session.userId, query.limit ? Number(query.limit) : undefined);
+  });
   app.get("/api/v1/users/:username", async (request) => {
     const params = request.params as { username?: string };
     let authenticated = false;
