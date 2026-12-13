@@ -25,6 +25,8 @@ import { createDiscussionService } from "./modules/discussion/public-api.js";
 import { contentRoutes } from "./modules/content/routes.js";
 import { createVotingService } from "./modules/voting/public-api.js";
 import { votingRoutes } from "./modules/voting/routes.js";
+import { createFeedsService } from "./modules/feeds/public-api.js";
+import { feedsRoutes } from "./modules/feeds/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -106,6 +108,9 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     });
     const voting = createVotingService(pool, { communities });
     void app.register(votingRoutes, { voting, identity });
+
+    const feeds = createFeedsService(pool);
+    void app.register(feedsRoutes, { feeds, identity });
   }
 
   app.setErrorHandler((err, request, reply) => {
