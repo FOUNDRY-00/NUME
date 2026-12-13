@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 571e05ba4af7bc9669b27406abac6a21285b2c29)successfully downloaded text file (SHA: 2e05e3cb16121e632eabc38894693ec373c98dfe)/**
+successfully downloaded text file (SHA: d2061552cbc51c48684d4b0131d9fe9b07cdcd68)successfully downloaded text file (SHA: 571e05ba4af7bc9669b27406abac6a21285b2c29)successfully downloaded text file (SHA: 2e05e3cb16121e632eabc38894693ec373c98dfe)/**
  * NUME server entry point.
  * Phase 3: identity module registered; migrations run at startup.
  */
@@ -31,6 +31,8 @@ import { createSearchService } from "./modules/search/public-api.js";
 import { searchRoutes } from "./modules/search/routes.js";
 import { createModerationService } from "./modules/moderation/public-api.js";
 import { moderationRoutes } from "./modules/moderation/routes.js";
+import { createNotificationsService } from "./modules/notifications/public-api.js";
+import { notificationsRoutes } from "./modules/notifications/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -121,6 +123,9 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
     const moderation = createModerationService(pool, { communities });
     void app.register(moderationRoutes, { moderation, identity, communities });
+
+    const notifications = createNotificationsService(pool);
+    void app.register(notificationsRoutes, { notifications, identity });
   }
 
   app.setErrorHandler((err, request, reply) => {

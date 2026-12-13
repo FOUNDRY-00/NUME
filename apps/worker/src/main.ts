@@ -1,4 +1,4 @@
-/**
+successfully downloaded text file (SHA: 64262ce1bf932875f512120adf1eb49c01b7239b)/**
  * NUME background worker.
  * Phase 2: outbox dispatcher and job-queue loops with graceful shutdown.
  * Domain handlers (notifications, search indexing, media) register here in
@@ -16,6 +16,7 @@ import {
   type Logger,
   type OutboxHandler,
 } from '@nume/core';
+import { createNotificationHandlers } from './notifications.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
 
@@ -112,7 +113,8 @@ if (isDirectRun) {
     process.exit(1);
   }
   const logger = createLogger(process.env['LOG_LEVEL'] === 'debug' ? 'debug' : 'info');
-  const worker = new Worker({ databaseUrl, logger });
+  const pool = createDbPool(databaseUrl);
+  const worker = new Worker({ databaseUrl, logger, outboxHandlers: createNotificationHandlers(pool) });
   process.on('SIGTERM', () => worker.stop());
   process.on('SIGINT', () => worker.stop());
   void worker.run();
