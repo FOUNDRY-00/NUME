@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 1dddbe1e3e01f0e1c7c504899772c25f65874bab)successfully downloaded text file (SHA: 64262ce1bf932875f512120adf1eb49c01b7239b)/**
+/**
  * NUME background worker.
  * Phase 2: outbox dispatcher and job-queue loops with graceful shutdown.
  * Domain handlers (notifications, search indexing, media) register here in
@@ -20,6 +20,7 @@ import {
 } from '@nume/core';
 import { createNotificationHandlers } from './notifications.js';
 import { createEmailHandlers } from './emails.js';
+import { createMaintenanceService } from './maintenance.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
 
@@ -28,6 +29,7 @@ export interface WorkerOptions {
   pollIntervalMs?: number;
   outboxHandlers?: Record<string, OutboxHandler>;
   jobHandlers?: Record<string, JobHandler>;
+  maintenanceIntervalMs?: number;
   logger?: Logger;
 }
 
@@ -37,6 +39,9 @@ export class Worker {
   private readonly pollIntervalMs: number;
   private readonly dispatchOutbox: (pool: DbPool, batchSize?: number) => Promise<number>;
   private readonly jobHandlers: Record<string, JobHandler>;
+  private readonly maintenanceIntervalMs: number;
+  private readonly maintenance: { sweep(): Promise<Record<string, number>> };
+  private lastSweepMs = 0;
   private stopping = false;
   private wakeup: (() => void) | null = null;
 
@@ -46,6 +51,8 @@ export class Worker {
     this.pollIntervalMs = options.pollIntervalMs ?? 1000;
     this.dispatchOutbox = createOutboxDispatcher(options.outboxHandlers ?? {});
     this.jobHandlers = options.jobHandlers ?? {};
+    this.maintenanceIntervalMs = options.maintenanceIntervalMs ?? 60000;
+    this.maintenance = createMaintenanceService(this.pool);
   }
 
   async runOnce(): Promise<{ outbox: number; jobs: number }> {
@@ -82,6 +89,17 @@ export class Worker {
         await this.runOnce();
       } catch (err) {
         this.logger.error('worker loop error', { err: String(err) });
+      }
+      // Phase 15: periodic retention sweep (bounded deletes).
+      if (Date.now() - this.lastSweepMs >= this.maintenanceIntervalMs) {
+        this.lastSweepMs = Date.now();
+        try {
+          const swept = await this.maintenance.sweep();
+          const total = Object.values(swept).reduce((acc, n) => acc + n, 0);
+          if (total > 0) this.logger.info('maintenance sweep', { ...swept });
+        } catch (err) {
+          this.logger.error('maintenance sweep failed', { err: String(err) });
+        }
       }
       await this.sleep(this.pollIntervalMs);
     }

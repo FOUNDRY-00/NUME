@@ -57,7 +57,7 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   const startedAtMs = Date.now();
   const pool = config.databaseUrl ? createDbPool(config.databaseUrl) : null;
 
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, connectionTimeout: 30000, keepAliveTimeout: 72000 });
 
   app.addHook("onRequest", async (request) => {
     (request as unknown as { _numeStart: bigint })._numeStart = process.hrtime.bigint();
@@ -72,6 +72,32 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
       seconds,
     );
     metrics.httpRequestsTotal.inc({ method: request.method, route, status: String(reply.statusCode) });
+  });
+
+  // Phase 15: baseline security headers on every response.
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    if (config.nodeEnv === "production") {
+      reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+  });
+
+  // Phase 15: per-IP throttle on authentication endpoints (blast-radius
+  // control for credential stuffing; login itself keeps its stricter,
+  // DB-backed Phase 3 limit).
+  const authLimiter = createRateLimiter(60000);
+  app.addHook("onRequest", async (request, reply) => {
+    const path = request.url.split("?")[0];
+    if (path.startsWith("/api/v1/auth/")) {
+      const decision = authLimiter.check(request.ip, 240);
+      if (!decision.allowed) {
+        reply.header("Retry-After", String(decision.retryAfterSeconds));
+        throw rateLimitedError(decision.retryAfterSeconds);
+      }
+    }
   });
 
   app.get("/healthz", async () => buildHealthResponse(Date.now(), startedAtMs));
