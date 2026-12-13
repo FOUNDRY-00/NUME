@@ -328,6 +328,33 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
       return { enabled: false };
     },
 
+    async followUser(actorId: string, username: string) {
+      const target = await pool.query<{ id: string; status: string }>("SELECT id, status FROM users WHERE username = $1", [username]);
+      const row = target.rows[0];
+      if (!row || row.status !== "active") throw notFoundError("User not found");
+      if (row.id === actorId) throw validationError("You cannot follow yourself");
+      await pool.query("INSERT INTO follows (follower_id, followee_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [actorId, row.id]);
+      await enqueueOutbox(pool, 'user.followed', { followerId: actorId, followeeId: row.id });
+      await writeAudit(pool, { actorId, action: "user.followed", entity: "user", entityId: row.id });
+      return { following: true };
+    },
+
+    async unfollowUser(actorId: string, username: string) {
+      const target = await pool.query<{ id: string }>("SELECT id FROM users WHERE username = $1", [username]);
+      const row = target.rows[0];
+      if (!row) throw notFoundError("User not found");
+      await pool.query("DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2", [actorId, row.id]);
+      await writeAudit(pool, { actorId, action: "user.unfollowed", entity: "user", entityId: row.id });
+      return { following: false };
+    },
+
+    async listFollowing(userId: string, limit = 50) {
+      const res = await pool.query<{ username: string }>(
+        "SELECT u.username FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = $1 AND u.status = 'active' ORDER BY f.created_at DESC LIMIT $2",
+        [userId, Math.min(Math.max(limit, 1), 100)],
+      );
+      return { following: res.rows.map((r) => r.username) };
+    },
     async me(userId: string) {
       const res = await pool.query<{
         email: string;
