@@ -80,7 +80,7 @@ d("email delivery (Phase 12, worker)", () => {
     expect(reset?.status).toBe("sent");
   });
 
-  it("records failures from a broken transport without crashing", async () => {
+  it("retries failures with backoff until MAX_ATTEMPTS, then fails terminally", async () => {
     const db = pool as DbPool;
     await enqueueOutbox(db, "user.verification_email.requested", { userId, email: "broken_" + suffix + "@example.com", token: "tok" });
     const broken: MailTransport = {
