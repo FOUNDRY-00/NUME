@@ -50,3 +50,13 @@ export {
   type MailTransport,
   type SmtpOptions,
 } from './mailer.js';
+export {
+  signWebhookPayload,
+  verifyWebhookSignature,
+  createWebhookDispatcher,
+  WEBHOOK_SIGNATURE_HEADER,
+  WEBHOOK_MAX_ATTEMPTS,
+  type WebhookDeliveryResult,
+  type WebhookDeliverFn,
+  type WebhookDispatcher,
+} from './webhook.js';

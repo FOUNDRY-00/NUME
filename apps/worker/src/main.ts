@@ -23,6 +23,7 @@ import { createEmailHandlers } from './emails.js';
 import { createMaintenanceService } from './maintenance.js';
 import { createEmailRescuer, type EmailRescuer } from './emails.js';
 import { createEmbeddingHandlers } from './embeddings.js';
+import { createWebhookOutboxHandlers, defaultWebhookDeliver } from './webhooks.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
 
@@ -33,6 +34,7 @@ export interface WorkerOptions {
   jobHandlers?: Record<string, JobHandler>;
   maintenanceIntervalMs?: number;
   emailRescuer?: EmailRescuer;
+  webhookDispatcher?: { dispatchDue(limit?: number): Promise<number> };
   logger?: Logger;
 }
 
@@ -45,8 +47,10 @@ export class Worker {
   private readonly maintenanceIntervalMs: number;
   private readonly maintenance: { sweep(): Promise<Record<string, number>> };
   private readonly emailRescuer: EmailRescuer | null;
+  private readonly webhookDispatcher: { dispatchDue(limit?: number): Promise<number> } | null;
   private lastSweepMs = 0;
   private lastRescueMs = 0;
+  private lastWebhookMs = 0;
   private stopping = false;
   private wakeup: (() => void) | null = null;
 
@@ -59,6 +63,7 @@ export class Worker {
     this.maintenanceIntervalMs = options.maintenanceIntervalMs ?? 60000;
     this.maintenance = createMaintenanceService(this.pool);
     this.emailRescuer = options.emailRescuer ?? null;
+    this.webhookDispatcher = options.webhookDispatcher ?? null;
   }
 
   async runOnce(): Promise<{ outbox: number; jobs: number }> {
@@ -104,6 +109,16 @@ export class Worker {
           if (rescued > 0) this.logger.info('emails rescued', { count: rescued });
         } catch (err) {
           this.logger.error('email rescue failed', { err: String(err) });
+        }
+      }
+      // Phase 20: deliver due webhook events (HMAC-signed, retried).
+      if (this.webhookDispatcher && Date.now() - this.lastWebhookMs >= 10000) {
+        this.lastWebhookMs = Date.now();
+        try {
+          const sent = await this.webhookDispatcher.dispatchDue();
+          if (sent > 0) this.logger.info('webhooks delivered', { count: sent });
+        } catch (err) {
+          this.logger.error('webhook dispatch failed', { err: String(err) });
         }
       }
       // Phase 15: periodic retention sweep (bounded deletes).
@@ -167,8 +182,10 @@ if (isDirectRun) {
       ...createNotificationHandlers(pool),
       ...createEmailHandlers(pool, emailTransport),
       ...createEmbeddingHandlers(pool),
+      ...createWebhookOutboxHandlers(pool),
     },
     emailRescuer: createEmailRescuer(pool, emailTransport),
+    webhookDispatcher: createWebhookDispatcher(pool, defaultWebhookDeliver()),
   });
   process.on('SIGTERM', () => worker.stop());
   process.on('SIGINT', () => worker.stop());

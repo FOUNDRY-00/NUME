@@ -12,6 +12,10 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
   ("nume-hash-1"), not a neural model; swapping in a real embedding provider
   is future work. The recommendation feed uses collaborative community
   signals, not personalized ML profiles.
+- Real-time updates (Phase 20) are Server-Sent Events with per-user
+  notification polling; WebSocket transport and multi-node fan-out are
+  future work. OAuth tokens authorize the realtime stream and identity
+  endpoints; API-wide scope enforcement is future work.
 - No federation. NUME is sovereign and self-hosted by design.
 
 ## Messaging & notifications

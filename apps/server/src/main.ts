@@ -43,6 +43,10 @@ import { createDeveloperService } from "./modules/developer/public-api.js";
 import { developerRoutes } from "./modules/developer/routes.js";
 import { createTrustService } from "./modules/trust/public-api.js";
 import { trustRoutes } from "./modules/trust/routes.js";
+import { createOauthService } from "./modules/oauth/public-api.js";
+import { oauthRoutes } from "./modules/oauth/routes.js";
+import { createRealtimeService } from "./modules/realtime/public-api.js";
+import { realtimeRoutes } from "./modules/realtime/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -185,6 +189,12 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
     const trust = createTrustService(pool);
     void app.register(trustRoutes, { trust, identity });
+
+    // Phase 20: OAuth apps/webhooks + real-time SSE stream.
+    const apps = createOauthService(pool);
+    void app.register(oauthRoutes, { apps, identity });
+    const realtime = createRealtimeService(pool);
+    void app.register(realtimeRoutes, { realtime, identity, apps });
   }
 
   // Phase 17: host the zero-dependency web client (registered last so
