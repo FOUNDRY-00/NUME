@@ -47,6 +47,8 @@ import { createOauthService } from "./modules/oauth/public-api.js";
 import { oauthRoutes } from "./modules/oauth/routes.js";
 import { createRealtimeService } from "./modules/realtime/public-api.js";
 import { realtimeRoutes } from "./modules/realtime/routes.js";
+import { createFederationService } from "./modules/federation/public-api.js";
+import { federationRoutes } from "./modules/federation/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -178,6 +180,12 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
         done(null, body);
       });
     }
+    // Phase 22: ActivityPub content types parse as raw strings.
+    for (const mime of ["application/activity+json", "application/ld+json"]) {
+      app.addContentTypeParser(mime, { parseAs: "string", bodyLimit: 1024 * 1024 }, (_request, body, done) => {
+        done(null, body);
+      });
+    }
     const media = createMediaService(pool, { mediaRoot: config.mediaRoot, communities });
     void app.register(mediaRoutes, { media, identity });
 
@@ -195,6 +203,10 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     void app.register(oauthRoutes, { apps, identity });
     const realtime = createRealtimeService(pool);
     void app.register(realtimeRoutes, { realtime, identity, apps });
+
+    // Phase 22: opt-in ActivityPub federation spike.
+    const federation = createFederationService(pool, { publicBaseUrl: config.publicBaseUrl });
+    void app.register(federationRoutes, { federation, identity });
   }
 
   // Phase 17: host the zero-dependency web client (registered last so

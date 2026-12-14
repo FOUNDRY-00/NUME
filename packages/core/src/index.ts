@@ -77,3 +77,9 @@ export {
   type MediaScanResult,
   type ImageDimensions,
 } from './media.js';
+export {
+  signHttpRequest,
+  verifyHttpRequest,
+  buildDigest,
+  AP_CONTENT_TYPE,
+} from './http-signature.js';

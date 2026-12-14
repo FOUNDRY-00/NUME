@@ -16,7 +16,12 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
   notification polling; WebSocket transport and multi-node fan-out are
   future work. OAuth tokens authorize the realtime stream and identity
   endpoints; API-wide scope enforcement is future work.
-- No federation. NUME is sovereign and self-hosted by design.
+- Federation (Phase 22) is an opt-in spike, off by default: WebFinger,
+  actor documents, HTTP-signed inbox delivery and Follow/Undo/Accept
+  handling only. Remote content is not mirrored into local feeds; instance
+  blocklist UI, key rotation and follower feeds are future work. Local
+  actor private keys are stored unencrypted in actor_keys; encryption at
+  rest is future work.
 
 ## Messaging & notifications
 
