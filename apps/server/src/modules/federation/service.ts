@@ -8,6 +8,7 @@
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import {
   AP_CONTENT_TYPE,
+  type SecretVault,
   conflictError,
   forbiddenError,
   notFoundError,
@@ -42,6 +43,8 @@ async function defaultPostJson(url: string, body: string, headers: Record<string
 
 export interface FederationServiceOptions {
   publicBaseUrl: string;
+  /** Phase 23: private keys are sealed at rest when a vault is provided. */
+  vault?: SecretVault;
   fetchDoc?: FetchDocFn;
   postJson?: PostJsonFn;
 }
@@ -76,7 +79,7 @@ export function createFederationService(pool: DbPool, options: FederationService
     if (existing.rows[0]) return existing.rows[0].public_key_pem;
     const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const pub = publicKey.export({ type: 'spki', format: 'pem' }).toString();
-    const priv = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const priv = options.vault ? options.vault.seal(privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()) : privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
     await pool.query(
       'INSERT INTO actor_keys (user_id, public_key_pem, private_key_pem) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO NOTHING',
       [userId, pub, priv],
@@ -88,7 +91,13 @@ export function createFederationService(pool: DbPool, options: FederationService
   async function ensurePrivateKey(userId: string): Promise<string> {
     await ensureKeyPair(userId);
     const res = await pool.query<{ private_key_pem: string }>('SELECT private_key_pem FROM actor_keys WHERE user_id = $1', [userId]);
-    return res.rows[0]!.private_key_pem;
+    const stored = res.rows[0]!.private_key_pem;
+    const vault = options.vault;
+    if (!vault) return stored;
+    if (vault.isSealed(stored)) return vault.open(stored);
+    // Legacy plaintext key: open path stays working, seal it lazily.
+    await pool.query('UPDATE actor_keys SET private_key_pem = $2 WHERE user_id = $1', [userId, vault.seal(stored)]);
+    return stored;
   }
 
   async function resolveActorKey(uri: string): Promise<string> {

@@ -4,8 +4,9 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
 
 ## Architecture
 
-- Single-region, single-node deployment. Scale-out (read replicas, shared
-  cache, shared rate-limit store) is future work.
+- Phase 23 adds shared rate limiting/cache (shared_kv), read-replica
+  routing and a DB circuit breaker; full multi-node deployment (shared
+  nothing workers, autoscaling, multi-region) is still future work.
 - Ranking tuned for moderate scale; the runtime-configurable engine (Phase 7)
   is the tuning surface, not a personalization ML system.
 - Semantic search (Phase 19) uses a deterministic hashing embedder
@@ -50,6 +51,9 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
 
 ## Trust & safety
 
+- Federation signing keys are sealed at rest with the Phase 23 vault
+  (AES-256-GCM/HKDF from APP_SECRET); a dedicated KMS and key rotation are
+  future work.
 - The Phase 21 spam classifier is a deterministic heuristic ensemble, not
   a neural model; it auto-reports into the human queue and never removes
   content by itself. Model-based classification is future work.

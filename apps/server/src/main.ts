@@ -11,6 +11,11 @@ import {
   createLogger,
   createMetrics,
   createRateLimiter,
+  createReadRoutingPool,
+  createResilientPool,
+  createCircuitBreaker,
+  createSecretVault,
+  createSharedRateLimiter,
   runMigrations,
   type DbPool,
   type Logger,
@@ -64,7 +69,15 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   const logger = createLogger(config.logLevel);
   const metrics = createMetrics();
   const startedAtMs = Date.now();
-  const pool = config.databaseUrl ? createDbPool(config.databaseUrl) : null;
+  // Phase 23: scale-out plumbing — read routing to an optional replica,
+  // a circuit breaker that fails fast when the database is struggling,
+  // and a vault for secrets at rest.
+  const primaryPool = config.databaseUrl ? createDbPool(config.databaseUrl) : null;
+  const replicaPool = config.databaseReplicaUrl ? createDbPool(config.databaseReplicaUrl) : null;
+  const dbBreaker = createCircuitBreaker({ threshold: config.dbBreakerThreshold });
+  const pool = primaryPool
+    ? createResilientPool(createReadRoutingPool({ primary: primaryPool, replica: replicaPool }), dbBreaker)
+    : null;
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, connectionTimeout: 30000, keepAliveTimeout: 72000 });
 
@@ -97,11 +110,13 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   // Phase 15: per-IP throttle on authentication endpoints (blast-radius
   // control for credential stuffing; login itself keeps its stricter,
   // DB-backed Phase 3 limit).
-  const authLimiter = createRateLimiter(60000);
+  // Phase 23: the auth throttle is now shared across nodes via shared_kv
+  // (in-memory fallback for no-DB mode).
+  const authLimiter = pool ? createSharedRateLimiter(pool) : createRateLimiter(60000);
   app.addHook("onRequest", async (request, reply) => {
     const path = request.url.split("?")[0];
     if (path.startsWith("/api/v1/auth/")) {
-      const decision = authLimiter.check(request.ip, 240);
+      const decision = await authLimiter.check(request.ip, 240);
       if (!decision.allowed) {
         reply.header("Retry-After", String(decision.retryAfterSeconds));
         throw rateLimitedError(decision.retryAfterSeconds);
@@ -205,7 +220,8 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     void app.register(realtimeRoutes, { realtime, identity, apps });
 
     // Phase 22: opt-in ActivityPub federation spike.
-    const federation = createFederationService(pool, { publicBaseUrl: config.publicBaseUrl });
+    const vault = createSecretVault(config.appSecret);
+    const federation = createFederationService(pool, { publicBaseUrl: config.publicBaseUrl, vault });
     void app.register(federationRoutes, { federation, identity });
   }
 
@@ -233,7 +249,8 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   });
 
   app.addHook("onClose", async () => {
-    if (pool) await pool.end();
+    if (primaryPool) await primaryPool.end();
+    if (replicaPool) await replicaPool.end();
   });
 
   return { app, config, logger, pool, metrics };

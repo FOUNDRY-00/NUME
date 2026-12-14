@@ -83,3 +83,20 @@ export {
   buildDigest,
   AP_CONTENT_TYPE,
 } from './http-signature.js';
+export {
+  createPgCacheStore,
+  createMemoryCacheStore,
+  createSharedRateLimiter,
+  type CacheStore,
+  type SharedRateLimitDecision,
+} from './cache.js';
+export {
+  createCircuitBreaker,
+  createResilientPool,
+  BreakerOpenError,
+  type CircuitBreaker,
+  type CircuitBreakerOptions,
+  type BreakerState,
+} from './circuitbreaker.js';
+export { createReadRoutingPool, type ReadRoutingOptions } from './readpool.js';
+export { createSecretVault, SEALED_PREFIX, type SecretVault } from './vault.js';

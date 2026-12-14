@@ -11,6 +11,8 @@ export interface ServerConfig {
   appSecret: string;
   mediaRoot: string;
   publicBaseUrl: string;
+  databaseReplicaUrl: string | null;
+  dbBreakerThreshold: number;
 }
 
 export class ConfigError extends Error {
@@ -50,5 +52,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     appSecret: appSecret ?? "dev-only-insecure-secret",
     mediaRoot: env["MEDIA_ROOT"] ?? "./data/media",
     publicBaseUrl: env["PUBLIC_BASE_URL"] ?? "http://localhost:3000",
+    databaseReplicaUrl: env["DATABASE_REPLICA_URL"] ?? null,
+    dbBreakerThreshold: Math.max(1, Number.parseInt(env["DB_BREAKER_THRESHOLD"] ?? "10", 10) || 10),
   };
 }
