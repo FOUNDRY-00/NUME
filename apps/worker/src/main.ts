@@ -22,6 +22,7 @@ import { createNotificationHandlers } from './notifications.js';
 import { createEmailHandlers } from './emails.js';
 import { createMaintenanceService } from './maintenance.js';
 import { createEmailRescuer, type EmailRescuer } from './emails.js';
+import { createEmbeddingHandlers } from './embeddings.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
 
@@ -162,7 +163,11 @@ if (isDirectRun) {
   const worker = new Worker({
     databaseUrl,
     logger,
-    outboxHandlers: { ...createNotificationHandlers(pool), ...createEmailHandlers(pool, emailTransport) },
+    outboxHandlers: {
+      ...createNotificationHandlers(pool),
+      ...createEmailHandlers(pool, emailTransport),
+      ...createEmbeddingHandlers(pool),
+    },
     emailRescuer: createEmailRescuer(pool, emailTransport),
   });
   process.on('SIGTERM', () => worker.stop());

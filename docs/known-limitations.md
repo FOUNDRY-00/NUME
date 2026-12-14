@@ -8,6 +8,10 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
   cache, shared rate-limit store) is future work.
 - Ranking tuned for moderate scale; the runtime-configurable engine (Phase 7)
   is the tuning surface, not a personalization ML system.
+- Semantic search (Phase 19) uses a deterministic hashing embedder
+  ("nume-hash-1"), not a neural model; swapping in a real embedding provider
+  is future work. The recommendation feed uses collaborative community
+  signals, not personalized ML profiles.
 - No federation. NUME is sovereign and self-hosted by design.
 
 ## Messaging & notifications

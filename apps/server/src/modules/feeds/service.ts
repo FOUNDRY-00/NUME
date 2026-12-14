@@ -4,13 +4,14 @@
  * Rank = (wVote*score + wComment*comments + 1) / (age_hours + 2)^gravity.
  */
 import {
+  forbiddenError,
   notFoundError,
   unauthenticatedError,
   validationError,
   type DbPool,
 } from '@nume/core';
 
-export type FeedName = "latest" | "popular" | "trending" | "home" | "following";
+export type FeedName = "latest" | "popular" | "trending" | "home" | "following" | "recommended";
 export type FeedSort = "new" | "top" | "hot";
 const LIMIT_MAX = 50;
 
@@ -52,6 +53,14 @@ export function createFeedsService(pool: DbPool) {
     return " AND c.visibility <> 'private' ";
   }
 
+  // Phase 19 kill switch (platform_config.recommendations_enabled).
+  async function isRecommendationsEnabled(): Promise<boolean> {
+    const res = await pool.query<{ value: unknown }>(
+      "SELECT value FROM platform_config WHERE key = 'recommendations_enabled'",
+    );
+    return res.rows[0]?.value !== false;
+  }
+
   return {
     async getRankParams,
 
@@ -82,7 +91,7 @@ export function createFeedsService(pool: DbPool) {
       viewerId: string | null,
       options?: { limit?: number; cursor?: string | null; sort?: FeedSort },
     ) {
-      if ((feed === "home" || feed === "following") && !viewerId) {
+      if ((feed === "home" || feed === "following" || feed === "recommended") && !viewerId) {
         throw unauthenticatedError("Sign in to see your personalized feed");
       }
       const limit = Math.min(Math.max(options?.limit ?? 20, 1), LIMIT_MAX);
@@ -126,9 +135,26 @@ export function createFeedsService(pool: DbPool) {
         const rank = rankExpression(await getRankParams());
         selectExtra = ", (" + rank + " * (1 + LEAST(COALESCE(fs.engagement_score, 0), 5) / 10.0)) AS rank_score";
         order = " ORDER BY rank_score DESC, p.published_at DESC, p.id DESC ";
-      } else {
+      } else if (feed === "following") {
         join += " JOIN follows f ON f.followee_id = p.author_id AND f.follower_id = $1 ";
         order = " ORDER BY p.published_at DESC, p.id DESC ";
+      } else {
+        if (!(await isRecommendationsEnabled())) throw forbiddenError("Recommendations are disabled");
+        const gravity = (await getRankParams()).gravity;
+        join += " LEFT JOIN feed_signals ms ON ms.community_id = c.id AND ms.user_id = $1 ";
+        where +=
+          " AND p.author_id <> $1 " +
+          " AND NOT EXISTS (SELECT 1 FROM votes v WHERE v.target = 'post' AND v.target_id = p.id AND v.user_id = $1) ";
+        const peerBonus =
+          "COALESCE((SELECT SUM(pm.shared) FROM (" +
+          "SELECT m2.user_id, COUNT(*)::int AS shared FROM community_members m1 " +
+          "JOIN community_members m2 ON m2.community_id = m1.community_id AND m2.user_id <> m1.user_id " +
+          "WHERE m1.user_id = $1 GROUP BY m2.user_id" +
+          ") peers JOIN community_members pm ON pm.user_id = peers.user_id WHERE pm.community_id = c.id), 0)";
+        selectExtra =
+          ", ((COALESCE(ms.engagement_score, 0) * 2.0 + " + peerBonus + " * 0.1 + GREATEST(p.score_cached, 0) * 0.2) / " +
+          "power(GREATEST(EXTRACT(EPOCH FROM (now() - p.published_at)) / 3600.0, 0) + 2, " + gravity + ")) AS rank_score";
+        order = " ORDER BY rank_score DESC, p.published_at DESC, p.id DESC ";
       }
 
       const res = await pool.query(

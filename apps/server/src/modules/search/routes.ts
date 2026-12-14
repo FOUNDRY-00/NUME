@@ -63,6 +63,15 @@ export async function searchRoutes(app: FastifyInstance, opts: SearchRoutesOptio
       return { type, query: posts.query, posts: posts.posts, comments: comments.comments, communities: communities.communities, users: users.users };
     }
     if (type === "posts") {
+      if ((query.mode ?? "") === "hybrid") {
+        return search.semanticSearchPosts(query.q ?? "", viewerId, {
+          community: query.community ?? null,
+          author: query.author ?? null,
+          sort,
+          limit,
+          offset,
+        });
+      }
       return search.searchPosts(query.q ?? "", viewerId, {
         community: query.community ?? null,
         author: query.author ?? null,

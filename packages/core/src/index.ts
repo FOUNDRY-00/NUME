@@ -15,6 +15,14 @@ export { createDbPool, type DbPool } from './db/pool.js';
 export { createRateLimiter, type RateLimiter, type RateLimitDecision } from './ratelimit.js';
 export { computeTrustScore, type TrustSignals, type TrustBand, type TrustResult } from './trust.js';
 export { generateChallenge, meetsDifficulty, verifyProof, DEFAULT_POW_DIFFICULTY, POW_ALGORITHM } from './pow.js';
+export {
+  embedText,
+  tokenizeText,
+  toPgVector,
+  cosineSimilarity,
+  EMBEDDING_DIM,
+  EMBEDDING_MODEL,
+} from './embeddings.js';
 export { runMigrations, type Migration } from './db/migrate.js';
 export { allMigrations } from './db/migrations/index.js';
 export {

@@ -13,6 +13,7 @@ import { adminPlatformMigration } from './012_admin_platform.js';
 import { developerApiMigration } from './013_developer_api.js';
 import { emailRetryMigration } from './014_email_retries.js';
 import { trustAndPowMigration } from './015_trust_and_pow.js';
+import { semanticSearchMigration } from './016_semantic.js';
 
 // Forward-only migration list. Every migration must be registered here
 // exactly once, in numeric order.
@@ -32,4 +33,5 @@ export const allMigrations = [
   developerApiMigration,
   emailRetryMigration,
   trustAndPowMigration,
+  semanticSearchMigration,
 ];

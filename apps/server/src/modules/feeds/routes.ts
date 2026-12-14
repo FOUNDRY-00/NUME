@@ -26,7 +26,7 @@ export interface FeedsRoutesOptions {
   identity: IdentityService;
 }
 
-const FEEDS: FeedName[] = ["latest", "popular", "trending", "home", "following"];
+const FEEDS: FeedName[] = ["latest", "popular", "trending", "home", "following", "recommended"];
 const SORTS: FeedSort[] = ["new", "top", "hot"];
 
 export async function feedsRoutes(app: FastifyInstance, opts: FeedsRoutesOptions): Promise<void> {

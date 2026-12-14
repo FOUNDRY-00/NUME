@@ -3,7 +3,7 @@
  * comments, communities and users, plus trending topics and related
  * communities. All ranking is computed server-side (ADR-003).
  */
-import { notFoundError, validationError, type DbPool } from "@nume/core";
+import { notFoundError, validationError, embedText, toPgVector, type DbPool } from "@nume/core";
 
 export type SearchType = "posts" | "comments" | "communities" | "users" | "all";
 export type SearchSort = "relevance" | "new" | "top";
@@ -50,6 +50,8 @@ export function clampOffset(raw: unknown): number {
   if (!Number.isFinite(n) || n < 0) return 0;
   return Math.min(Math.trunc(n), OFFSET_MAX);
 }
+
+const RRF_K = 60;
 
 export interface SearchPostsOptions {
   community?: string | null;
@@ -212,6 +214,82 @@ export function createSearchService(pool: DbPool) {
         rank: Number(r.rank),
       }));
       return { query, users };
+    },
+
+    async vectorCandidates(q: string, viewerId: string | null, opts: SearchPostsOptions = {}) {
+      const query = parseSearchQuery(q);
+      const hideNsfw = await viewerHideNsfw(viewerId);
+      const vector = toPgVector(embedText(query));
+      const params: unknown[] = [];
+      if (viewerId) params.push(viewerId);
+      const vecIdx = params.length + 1;
+      params.push(vector);
+      let where =
+        " WHERE p.status = 'published' AND c.status = 'active' AND u.status = 'active' " +
+        visibilityClause(Boolean(viewerId)) +
+        (hideNsfw ? " AND p.nsfw = false " : " ");
+      if (opts.community) {
+        params.push(opts.community);
+        where += " AND c.slug = $" + params.length + "::citext ";
+      }
+      if (opts.author) {
+        params.push(opts.author);
+        where += " AND u.username = $" + params.length + "::citext ";
+      }
+      const select =
+        "SELECT p.id, p.community_id, p.type, p.title, p.url, p.nsfw, p.spoiler, p.published_at, p.score_cached, p.comment_count_cached, c.slug AS community_slug, u.username::text AS author_username, " +
+        "1 - (e.embedding <=> $" + vecIdx + "::vector) AS similarity ";
+      const from =
+        " FROM post_embeddings e JOIN posts p ON p.id = e.post_id JOIN communities c ON c.id = p.community_id JOIN users u ON u.id = p.author_id ";
+      const res = await pool.query(
+        select + from + where + " ORDER BY e.embedding <=> $" + vecIdx + "::vector LIMIT " + clampLimit(opts.limit),
+        params,
+      );
+      const posts = res.rows.map((r: Record<string, unknown>) => ({
+        id: r.id,
+        communityId: r.community_id,
+        communitySlug: r.community_slug,
+        authorUsername: r.author_username,
+        type: r.type,
+        title: r.title,
+        url: r.url,
+        nsfw: r.nsfw,
+        spoiler: r.spoiler,
+        publishedAt: r.published_at,
+        score: Number(r.score_cached),
+        commentCount: Number(r.comment_count_cached),
+        similarity: Number(r.similarity),
+      }));
+      return { posts };
+    },
+
+    async semanticSearchPosts(q: string, viewerId: string | null, opts: SearchPostsOptions = {}) {
+      const query = parseSearchQuery(q);
+      const limit = clampLimit(opts.limit);
+      const [fts, sem] = await Promise.all([
+        this.searchPosts(query, viewerId, { ...opts, limit }),
+        this.vectorCandidates(query, viewerId, { community: opts.community, author: opts.author, limit }),
+      ]);
+      // Reciprocal rank fusion (k = 60): score(d) = sum over lists of 1/(k + rank).
+      const fused = new Map<string, Record<string, unknown>>();
+      for (let i = 0; i < fts.posts.length; i++) {
+        fused.set(fts.posts[i].id, { ...fts.posts[i], similarity: null, fusedRank: 1 / (RRF_K + i + 1) });
+      }
+      for (let j = 0; j < sem.posts.length; j++) {
+        const cand = sem.posts[j];
+        const contribution = 1 / (RRF_K + j + 1);
+        const existing = fused.get(cand.id);
+        if (existing) {
+          existing.fusedRank = (existing.fusedRank as number) + contribution;
+          existing.similarity = cand.similarity;
+        } else {
+          fused.set(cand.id, { ...cand, rank: 0, headline: null, semanticOnly: true, fusedRank: contribution });
+        }
+      }
+      const posts = Array.from(fused.values())
+        .sort((a, b) => (b.fusedRank as number) - (a.fusedRank as number))
+        .slice(0, limit);
+      return { query, mode: "hybrid" as const, posts };
     },
 
     async trendingTopics(limit?: number) {
