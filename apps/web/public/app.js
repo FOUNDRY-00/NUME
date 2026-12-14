@@ -533,6 +533,154 @@ async function viewDraft(postId) {
   focusMain();
 }
 
+// Phase 28: platform admin console. Tabs over the Phase 13 admin API:
+// stats, user administration, runtime settings, email journal, audit log.
+async function viewAdmin(tab) {
+  tab = tab || "stats";
+  if (!user) { app.innerHTML = '<h1>Admin console</h1><p class="empty"><a href="#/login">Log in</a> with a staff account.</p>'; focusMain(); return; }
+  let stats;
+  try {
+    stats = await api("/api/v1/admin/stats");
+  } catch (err) {
+    app.innerHTML = "<h1>Admin console</h1><p class=\"empty\">" + esc(err.status === 403 ? "Platform staff access required." : err.message) + "</p>";
+    focusMain();
+    return;
+  }
+  const tabs = ["stats", "users", "settings", "emails", "audit"];
+  const tabHtml = tabs.map((t) =>
+      "<button class=\"btn" + (t === tab ? " btn-primary" : "") + "\" data-admin-tab=\"" + t + "\">" + t.charAt(0).toUpperCase() + t.slice(1) + "</button>"
+  ).join(" ");
+  app.innerHTML =
+    "<h1>Admin console</h1>" +
+    '<div class="meta" id="admin-tabs">' + tabHtml + "</div>" +
+    '<div id="admin-panel" aria-busy="true"><p class="empty">Loading\u2026</p></div>';
+  app.querySelectorAll("[data-admin-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => { location.hash = "#/admin/" + btn.dataset.adminTab; });
+  });
+  const panel = app.querySelector("#admin-panel");
+
+  async function refreshUsers(q, status) {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (status) params.set("status", status);
+    params.set("limit", "50");
+    const data = await api("/api/v1/admin/users?" + params.toString());
+    const rows = data.users || [];
+    const target = app.querySelector("#admin-users");
+    if (rows.length === 0) { target.innerHTML = '<p class="empty">No users match.</p>'; return; }
+    target.innerHTML =
+      '<table class="trust-table"><thead><tr><th scope="col">User</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Roles</th><th scope="col">Actions</th></tr></thead><tbody>' +
+      rows.map((u) => {
+        const statusBtn = u.status === "active"
+          ? '<button class="btn" data-act="suspend" data-id="' + esc(u.id) + '">Suspend</button>'
+          : (u.status === "suspended" ? '<button class="btn" data-act="restore" data-id="' + esc(u.id) + '">Restore</button>' : "");
+        const roleBtn = u.roles.indexOf("staff") === -1 && u.roles.indexOf("admin") === -1
+          ? '<button class="btn" data-act="grant-staff" data-id="' + esc(u.id) + '">Grant staff</button>'
+          : '<button class="btn" data-act="revoke-staff" data-id="' + esc(u.id) + '">Revoke staff</button>';
+        return "<tr><th scope=\"row\">@" + esc(u.username) + "</th><td>" + esc(u.email) + "</td><td>" + esc(u.status) + "</td><td>" + esc(u.roles.join(", ") || "-") + "</td><td>" + statusBtn + " " + roleBtn + "</td></tr>";
+      }).join("") + "</tbody></table>";
+  }
+
+  function bindUserActions() {
+    const target = app.querySelector("#admin-users");
+    target.addEventListener("click", async (event) => {
+      const btn = event.target.closest("[data-act]");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      try {
+        if (btn.dataset.act === "suspend") await api("/api/v1/admin/users/" + encodeURIComponent(id) + "/status", { method: "POST", body: { status: "suspended", reason: "suspended from the admin console" } });
+        else if (btn.dataset.act === "restore") await api("/api/v1/admin/users/" + encodeURIComponent(id) + "/status", { method: "POST", body: { status: "active", reason: "restored from the admin console" } });
+        else if (btn.dataset.act === "grant-staff") await api("/api/v1/admin/users/" + encodeURIComponent(id) + "/roles", { method: "POST", body: { role: "staff", op: "grant" } });
+        else if (btn.dataset.act === "revoke-staff") await api("/api/v1/admin/users/" + encodeURIComponent(id) + "/roles", { method: "POST", body: { role: "staff", op: "revoke" } });
+        toast("Done.", "success");
+        const q = (document.getElementById("admin-q") || {}).value || "";
+        const status = (document.getElementById("admin-status") || {}).value || "";
+        await refreshUsers(q, status);
+        bindUserActions();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  }
+
+  panel.setAttribute("aria-busy", "false");
+  if (tab === "stats") {
+    const cards = [
+      ["Users (active)", stats.users.active],
+      ["Users (suspended)", stats.users.suspended],
+      ["Communities", stats.communities],
+      ["Published posts", stats.posts],
+      ["Active comments", stats.comments],
+      ["Votes", stats.votes],
+      ["Media files", stats.mediaFiles],
+      ["Emails queued / failed", stats.emails.queued + " / " + stats.emails.failed],
+      ["Outbox pending", stats.outboxPending],
+      ["Open reports", stats.openReports],
+    ];
+    panel.innerHTML = '<dl class="admin-grid">' + cards.map((c) =>
+        '<div class="card"><dt>' + esc(c[0]) + "</dt><dd>" + esc(String(c[1])) + "</dd></div>"
+    ).join("") + "</dl>";
+  } else if (tab === "users") {
+    panel.innerHTML =
+      '<form id="admin-user-search" class="stack">' +
+        '<label for="admin-q">Find user<input id="admin-q" type="search" placeholder="username or email" /></label>' +
+        '<label for="admin-status">Status<select id="admin-status"><option value="">any</option><option value="active">active</option><option value="suspended">suspended</option><option value="deleted">deleted</option></select></label>' +
+        '<button class="btn btn-primary" type="submit">Search</button>' +
+      '</form><div id="admin-users"></div>';
+    app.querySelector("#admin-user-search").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await refreshUsers(document.getElementById("admin-q").value.trim(), document.getElementById("admin-status").value);
+        bindUserActions();
+      } catch (err) { toast(err.message, "error"); }
+    });
+    refreshUsers("", "").then(() => bindUserActions()).catch((err) => { panel.querySelector("#admin-users").innerHTML = '<p class="empty">' + esc(err.message) + "</p>"; });
+  } else if (tab === "settings") {
+    const data = await api("/api/v1/admin/settings");
+    const s = data.settings || {};
+    panel.innerHTML =
+      '<form id="admin-settings" class="stack">' +
+        '<label for="set-reg"><input id="set-reg" type="checkbox" ' + (s.registration_open ? "checked" : "") + ' /> Registration open</label>' +
+        '<label for="set-maint">Maintenance message<input id="set-maint" maxlength="280" value="' + esc(s.maintenance_message || "") + '" /></label>' +
+        '<label for="set-upload">Max upload (MB)<input id="set-upload" type="number" min="1" max="2048" value="' + esc(String(s.max_upload_mb ?? 200)) + '" /></label>' +
+        '<button class="btn btn-primary" type="submit">Save settings</button>' +
+      "</form>";
+    app.querySelector("#admin-settings").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/v1/admin/settings", {
+          method: "PUT",
+          body: {
+            registration_open: document.getElementById("set-reg").checked,
+            maintenance_message: document.getElementById("set-maint").value,
+            max_upload_mb: Number(document.getElementById("set-upload").value),
+          },
+        });
+        toast("Settings saved.", "success");
+      } catch (err) { toast(err.message, "error"); }
+    });
+  } else if (tab === "emails") {
+    const data = await api("/api/v1/admin/emails?limit=25");
+    const rows = data.emails || [];
+    panel.innerHTML = rows.length === 0
+      ? '<p class="empty">No email deliveries recorded.</p>'
+      : '<table class="trust-table"><thead><tr><th scope="col">To</th><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Transport</th><th scope="col">Error</th><th scope="col">When</th></tr></thead><tbody>' +
+        rows.map((e) =>
+          "<tr><td>" + esc(e.recipient) + "</td><td>" + esc(e.subject) + "</td><td>" + esc(e.status) + "</td><td>" + esc(e.transport || "-") + "</td><td>" + esc(e.error || "-") + "</td><td>" + esc(when(e.createdAt)) + "</td></tr>"
+        ).join("") + "</tbody></table>";
+  } else if (tab === "audit") {
+    const data = await api("/api/v1/admin/audit?limit=25");
+    const rows = data.events || [];
+    panel.innerHTML = rows.length === 0
+      ? '<p class="empty">No audit events yet.</p>'
+      : '<table class="trust-table"><thead><tr><th scope="col">Action</th><th scope="col">Entity</th><th scope="col">Actor</th><th scope="col">When</th></tr></thead><tbody>' +
+        rows.map((e) =>
+          "<tr><td>" + esc(e.action) + "</td><td>" + esc(e.entity + (e.entityId ? " #" + String(e.entityId).slice(0, 8) : "")) + "</td><td>" + esc(e.actorId ? String(e.actorId).slice(0, 8) : "-") + "</td><td>" + esc(when(e.createdAt)) + "</td></tr>"
+        ).join("") + "</tbody></table>";
+  }
+  focusMain();
+}
+
 async function route() {
   const hash = location.hash || "#/";
   const qIndex = hash.indexOf("?");
@@ -550,6 +698,7 @@ async function route() {
     else if (parts[0] === "notifications") await viewNotifications();
     else if (parts[0] === "search") await viewSearch(query.get("q") || "");
     else if (parts[0] === "trust") await viewTrust();
+    else if (parts[0] === "admin") await viewAdmin(parts[1] ? decodeURIComponent(parts[1]) : "stats");
     else if (parts[0] === "draft" && parts[1]) await viewDraft(decodeURIComponent(parts[1]));
     else if (parts[0] === "u" && parts[1]) await viewProfile(decodeURIComponent(parts[1]));
     else await viewFeed();
