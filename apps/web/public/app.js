@@ -160,6 +160,7 @@ async function viewPost(id) {
       "</div>" +
       (p.body ? '<p class="comment-body">' + esc(p.body) + "</p>" : "") +
       (p.url ? '<p><a href="' + esc(p.url) + '" rel="noopener noreferrer nofollow">' + esc(p.url) + "</a></p>" : "") +
+      '<div class="meta"><a href="#/draft/' + esc(p.id || id) + '">Edit draft (collaborative)</a></div>' +
       '<div class="meta" style="margin-top:10px">' +
         '<button class="btn btn-vote" data-vote="1" aria-label="Upvote">\u25b2</button>' +
         '<button class="btn btn-vote" data-vote="-1" aria-label="Downvote">\u25bc</button>' +
@@ -377,9 +378,167 @@ async function viewProfile(username) {
   focusMain();
 }
 
+function replicaId() {
+  let id = null;
+  try { id = localStorage.getItem("nume_replica_id"); } catch { /* storage unavailable */ }
+  if (!id) {
+    id = "web-" + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem("nume_replica_id", id); } catch { /* ignore */ }
+  }
+  return id;
+}
+
+function localLamport(postId) {
+  try { return Number(localStorage.getItem("nume_lamport_" + postId) || "0"); } catch { return 0; }
+}
+
+function saveLamport(postId, lamport) {
+  try { localStorage.setItem("nume_lamport_" + postId, String(lamport)); } catch { /* ignore */ }
+}
+
+// Phase 27: full-text + vector search across every entity (Phase 8/19 API).
+async function viewSearch(q) {
+  app.innerHTML =
+    "<h1>Search</h1>" +
+    '<form id="search-form" class="stack">' +
+      '<label for="search-q">Search NUME<input id="search-q" type="search" value="' + esc(q) + '" placeholder="Posts, comments, communities, people" /></label>' +
+      '<button class="btn btn-primary" type="submit">Search</button>' +
+    "</form>" +
+    '<div id="search-results" aria-busy="' + (q ? "true" : "false") + '">' + (q ? '<p class="empty">Loading\u2026</p>' : "") + "</div>";
+  app.querySelector("#search-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const value = document.getElementById("search-q").value.trim();
+    location.hash = value ? "#/search?q=" + encodeURIComponent(value) : "#/search";
+  });
+  if (q) {
+    let data;
+    try {
+      data = await api("/api/v1/search?q=" + encodeURIComponent(q) + "&type=all&limit=5");
+    } catch (err) {
+      app.querySelector("#search-results").innerHTML = '<p class="empty">' + esc(err.message) + "</p>";
+      focusMain();
+      return;
+    }
+    const results = app.querySelector("#search-results");
+    results.setAttribute("aria-busy", "false");
+    const posts = data.posts || [];
+    const comments = data.comments || [];
+    const communities = data.communities || [];
+    const users = data.users || [];
+    if (posts.length + comments.length + communities.length + users.length === 0) {
+      results.innerHTML = '<p class="empty">No results for "' + esc(q) + '".</p>';
+      focusMain();
+      return;
+    }
+    let html = "";
+    if (posts.length) {
+      html += "<h2>Posts</h2>" + posts.map((p) =>
+        '<article class="card"><h3><a href="#/post/' + esc(p.id) + '">' + esc(p.title) + "</a></h3>" +
+        '<div class="meta"><span class="score">' + esc(p.score ?? 0) + " points</span><span>by @" + esc(p.author ?? p.authorId ?? "unknown") + "</span></div></article>"
+      ).join("");
+    }
+    if (comments.length) {
+      html += "<h2>Comments</h2>" + comments.map((c) =>
+        '<div class="comment"><p class="comment-body">' + esc(c.body ?? c.content ?? "") + "</p>" +
+        (c.postId ? '<div class="meta"><a href="#/post/' + esc(c.postId) + '">View thread</a></div>' : "") + "</div>"
+      ).join("");
+    }
+    if (communities.length) {
+      html += "<h2>Communities</h2>" + communities.map((c) =>
+        '<article class="card"><h3><a href="#/c/' + esc(c.slug) + '">c/' + esc(c.slug) + "</a></h3><p>" + esc(c.description || "") + "</p></article>"
+      ).join("");
+    }
+    if (users.length) {
+      html += "<h2>People</h2>" + users.map((u) =>
+        '<div class="card"><p><a href="#/u/' + esc(u.username) + '">@' + esc(u.username) + "</a></p></div>"
+      ).join("");
+    }
+    results.innerHTML = html;
+  }
+  focusMain();
+}
+
+// Phase 27: explainable self-service trust report (Phase 25 API).
+async function viewTrust() {
+  if (!user) { app.innerHTML = '<h1>My trust</h1><p class="empty"><a href="#/login">Log in</a> to see your trust report.</p>'; focusMain(); return; }
+  app.innerHTML = '<h1>My trust</h1><div id="trust-body" aria-busy="true"><p class="empty">Loading\u2026</p></div>';
+  let t;
+  try { t = await api("/api/v1/me/trust"); } catch (err) {
+    app.querySelector("#trust-body").innerHTML = '<p class="empty">' + esc(err.message) + "</p>";
+    focusMain();
+    return;
+  }
+  const signals = t.signals || {};
+  const signalRows = Object.keys(signals).map((key) =>
+      "<tr><th scope=\"row\">" + esc(key) + "</th><td>" + esc(String(signals[key])) + "</td></tr>"
+  ).join("");
+  const events = t.recentEvents || [];
+  const body = app.querySelector("#trust-body");
+  body.setAttribute("aria-busy", "false");
+  body.innerHTML =
+    '<div class="card">' +
+      "<h2>Score: " + esc(t.score) + " (" + esc(t.band) + ")</h2>" +
+      '<p class="meta">Computed ' + esc(t.computedAt ? when(t.computedAt) : "recently") + "</p>" +
+      "<h3>Why this score</h3><ul>" + (t.explanation || []).map((r) => "<li>" + esc(r) + "</li>").join("") + "</ul>" +
+      (signalRows ? '<h3>Signals</h3><table class="trust-table"><tbody>' + signalRows + "</tbody></table>" : "") +
+    "</div>" +
+    "<h2>Recent trust events</h2>" +
+    (events.length === 0 ? '<p class="empty">No trust events yet.</p>' :
+      "<ul>" + events.map((e) =>
+        "<li>score " + esc(e.score ?? "?") + " (" + esc(e.band ?? "?") + ")" + (e.source ? " via " + esc(e.source) : "") + "</li>"
+      ).join("") + "</ul>");
+  focusMain();
+}
+
+// Phase 27: CRDT draft editor (Phase 25 collab API). One persistent
+// replica id and a per-post Lamport counter live in localStorage, so
+// concurrent edits from any device converge through the server merge.
+async function viewDraft(postId) {
+  if (!user) { app.innerHTML = '<h1>Edit draft</h1><p class="empty"><a href="#/login">Log in</a> to edit drafts.</p>'; focusMain(); return; }
+  app.innerHTML = '<p class="empty">Loading\u2026</p>';
+  let draft = { value: "", lamport: 0, replicaId: "", timestampMs: 0 };
+  try { draft = await api("/api/v1/posts/" + encodeURIComponent(postId) + "/draft?field=body"); }
+  catch (err) { app.innerHTML = '<p class="empty">' + esc(err.message) + "</p>"; focusMain(); return; }
+  const nextLamport = Math.max(localLamport(postId), Number(draft.lamport) || 0);
+  saveLamport(postId, nextLamport);
+  app.innerHTML =
+    "<h1>Edit draft</h1>" +
+    '<p class="meta">Collaborative CRDT draft for the post body. Concurrent edits from any device converge automatically.</p>' +
+    '<form id="draft-form" class="stack">' +
+      '<label for="draft-value">Body<textarea id="draft-value" rows="14">' + esc(draft.value) + "</textarea></label>" +
+      '<div class="meta"><span>Lamport clock: ' + esc(nextLamport) + "</span><span>Replica: " + esc(replicaId()) + "</span></div>" +
+      '<button class="btn btn-primary" type="submit">Save draft</button>' +
+      '<p><a href="#/post/' + esc(postId) + '">Back to post</a></p>' +
+    "</form>";
+  app.querySelector("#draft-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const lamport = localLamport(postId) + 1;
+    saveLamport(postId, lamport);
+    try {
+      const result = await api("/api/v1/posts/" + encodeURIComponent(postId) + "/draft", {
+        method: "PUT",
+        body: { field: "body", value: document.getElementById("draft-value").value, replicaId: replicaId(), lamport: lamport, timestampMs: Date.now() },
+      });
+      saveLamport(postId, Math.max(lamport, Number(result.lamport) || lamport));
+      if (result.accepted === false) {
+        document.getElementById("draft-value").value = result.value ?? "";
+        toast("A newer edit from another device won; the merged value is shown. Re-apply your change to add it.", "error");
+      } else {
+        toast("Draft saved.", "success");
+      }
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+  focusMain();
+}
+
 async function route() {
   const hash = location.hash || "#/";
-  const parts = hash.replace(/^#\/?/, "").split("/");
+  const qIndex = hash.indexOf("?");
+  const path = qIndex === -1 ? hash : hash.slice(0, qIndex);
+  const query = new URLSearchParams(qIndex === -1 ? "" : hash.slice(qIndex + 1));
+  const parts = path.replace(/^#\/?/, "").split("/");
   try {
     if (parts[0] === "" || parts[0] === undefined) await viewFeed();
     else if (parts[0] === "communities") await viewCommunities();
@@ -389,6 +548,9 @@ async function route() {
     else if (parts[0] === "login") viewLogin();
     else if (parts[0] === "register") viewRegister();
     else if (parts[0] === "notifications") await viewNotifications();
+    else if (parts[0] === "search") await viewSearch(query.get("q") || "");
+    else if (parts[0] === "trust") await viewTrust();
+    else if (parts[0] === "draft" && parts[1]) await viewDraft(decodeURIComponent(parts[1]));
     else if (parts[0] === "u" && parts[1]) await viewProfile(decodeURIComponent(parts[1]));
     else await viewFeed();
   } catch (err) {
