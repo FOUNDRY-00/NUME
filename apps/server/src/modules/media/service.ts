@@ -6,7 +6,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { forbiddenError, notFoundError, validationError, type DbPool } from "@nume/core";
+import {
+  enqueueOutbox,
+  forbiddenError,
+  imageDimensions,
+  notFoundError,
+  scanMediaBytes,
+  validationError,
+  writeAudit,
+  type DbPool,
+} from "@nume/core";
 import type { CommunitiesService } from "../communities/public-api.js";
 import { sniffMime, storagePathFor, validateUpload } from "./storage.js";
 
@@ -43,6 +52,8 @@ export function createMediaService(pool: DbPool, options: MediaServiceOptions) {
       );
       const row = res.rows[0];
       if (!row) throw new Error("media insert failed");
+      // Phase 21: hand the upload to the worker for scanning/thumbnails.
+      await enqueueOutbox(pool, "media.uploaded", { mediaId: row.id, kind: check.kind });
       return { mediaId: row.id, kind: check.kind, mime: check.mime, byteSize: bytes.length, sha256 };
     },
 
@@ -88,6 +99,74 @@ export function createMediaService(pool: DbPool, options: MediaServiceOptions) {
       await pool.query("UPDATE media_files SET status = 'deleted' WHERE id = $1", [mediaId]);
       await unlink(join(mediaRoot, row.storage_path)).catch(() => undefined);
       return { deleted: true };
+    },
+
+    /**
+     * Phase 21: avatars are wired end to end. Upload is scanned inline
+     * (malware must never reach the volume), then attached to the profile.
+     */
+    async setAvatar(userId: string, input: { mime: unknown; bytes: unknown }) {
+      const bytes = input.bytes;
+      if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw validationError("Request body must be raw image bytes");
+      const check = validateUpload(input.mime, bytes.length);
+      if (check.kind !== "image") throw validationError("Avatars must be PNG, JPEG, GIF or WebP images");
+      const sniffed = sniffMime(bytes);
+      if (sniffed !== check.mime) throw validationError("File contents do not match the declared media type");
+      const scan = scanMediaBytes(bytes);
+      if (scan.status === "infected") throw validationError("This file failed the malware scan and was rejected");
+      const dims = imageDimensions(bytes);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const id = randomUUID();
+      const rel = storagePathFor("avatar", sha256, id);
+      const abs = join(mediaRoot, rel);
+      await mkdir(join(mediaRoot, "avatar", sha256.slice(0, 2)), { recursive: true });
+      await writeFile(abs, bytes);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const ins = await client.query<{ id: string }>(
+          "INSERT INTO media_files (owner_id, kind, mime, byte_size, sha256, storage_path, scan_status, scan_detail, width, height) " +
+            "VALUES ($1, 'image', $2, $3, $4, $5, $6, $7::jsonb, $8, $9) RETURNING id",
+          [userId, check.mime, bytes.length, sha256, rel, scan.status, JSON.stringify(scan.detail), dims ? dims.width : null, dims ? dims.height : null],
+        );
+        const mediaId = ins.rows[0]!.id;
+        await client.query(
+          "INSERT INTO profiles (user_id, avatar_media_id) VALUES ($1, $2) " +
+            "ON CONFLICT (user_id) DO UPDATE SET avatar_media_id = EXCLUDED.avatar_media_id, updated_at = now()",
+          [userId, mediaId],
+        );
+        await client.query("COMMIT");
+        const uname = await pool.query<{ username: string }>("SELECT username::text AS username FROM users WHERE id = $1", [userId]);
+        const username = uname.rows[0]?.username ?? "";
+        await writeAudit(pool, { actorId: userId, action: "profile.avatar_updated", entity: "user", entityId: userId });
+        return { mediaId, avatarUrl: "/api/v1/users/" + username + "/avatar" };
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+
+    async clearAvatar(userId: string) {
+      await pool.query("UPDATE profiles SET avatar_media_id = NULL, updated_at = now() WHERE user_id = $1", [userId]);
+      await writeAudit(pool, { actorId: userId, action: "profile.avatar_removed", entity: "user", entityId: userId });
+      return { ok: true };
+    },
+
+    /** Public: serves the avatar image for an active user's profile. */
+    async getAvatarByUsername(username: string) {
+      const res = await pool.query<{ mime: string; storage_path: string }>(
+        "SELECT mf.mime, mf.storage_path FROM profiles p JOIN users u ON u.id = p.user_id " +
+          "JOIN media_files mf ON mf.id = p.avatar_media_id AND mf.status = 'ready' " +
+          "WHERE u.username = $1 AND u.status = 'active' LIMIT 1",
+        [username],
+      );
+      const row = res.rows[0];
+      if (!row) throw notFoundError("Avatar not found");
+      const bytes = await readFile(join(mediaRoot, row.storage_path)).catch(() => null);
+      if (!bytes) throw notFoundError("Avatar not found");
+      return { mime: row.mime, bytes };
     },
   };
 }

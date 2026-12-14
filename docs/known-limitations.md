@@ -26,9 +26,12 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
 
 ## Content & media
 
-- Thumbnails, transcoding and virus scanning are not implemented; uploads
-  are type-verified by magic bytes and size-limited only.
-- Avatars are stored but not yet wired into profiles.
+- Thumbnails are generated placeholder images (true dimensions are
+  extracted); pixel-accurate transcoding/resampling needs an image codec
+  and is future work. Virus scanning is a heuristic scanner (EICAR,
+  executable/script payloads); a full engine (e.g. ClamAV) is future work.
+- Closed in Phase 21: avatars are wired end to end (upload, public
+  serving, profile wiring).
 
 ## Operations
 
@@ -42,5 +45,7 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
 
 ## Trust & safety
 
-- Moderation is human-powered; there are no automated spam classifiers.
+- The Phase 21 spam classifier is a deterministic heuristic ensemble, not
+  a neural model; it auto-reports into the human queue and never removes
+  content by itself. Model-based classification is future work.
 - CAPTCHA/proof-of-work anti-flood lands before open registration at scale.

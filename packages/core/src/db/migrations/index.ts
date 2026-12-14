@@ -15,6 +15,7 @@ import { emailRetryMigration } from './014_email_retries.js';
 import { trustAndPowMigration } from './015_trust_and_pow.js';
 import { semanticSearchMigration } from './016_semantic.js';
 import { realtimeOauthMigration } from './017_realtime_oauth.js';
+import { aiModerationMediaMigration } from './018_ai_moderation_media.js';
 
 // Forward-only migration list. Every migration must be registered here
 // exactly once, in numeric order.
@@ -36,4 +37,5 @@ export const allMigrations = [
   trustAndPowMigration,
   semanticSearchMigration,
   realtimeOauthMigration,
+  aiModerationMediaMigration,
 ];

@@ -410,8 +410,9 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
         display_name: string | null;
         bio: string | null;
         privacy: { profileVisibility?: string } | null;
+        avatar_media_id: string | null;
       }>(
-        'SELECT u.email, u.username, u.status, u.email_verified_at, u.created_at, p.display_name, p.bio, p.privacy FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.id = $1',
+        'SELECT u.email, u.username, u.status, u.email_verified_at, u.created_at, p.display_name, p.bio, p.privacy, p.avatar_media_id FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.id = $1',
         [userId],
       );
       const row = res.rows[0];
@@ -422,7 +423,12 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
         status: row.status,
         emailVerified: Boolean(row.email_verified_at),
         memberSince: row.created_at,
-        profile: { displayName: row.display_name, bio: row.bio, privacy: row.privacy ?? {} },
+        profile: {
+          displayName: row.display_name,
+          bio: row.bio,
+          privacy: row.privacy ?? {},
+          avatarUrl: row.avatar_media_id ? '/api/v1/users/' + row.username + '/avatar' : null,
+        },
       };
     },
 
@@ -502,8 +508,9 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
         display_name: string | null;
         bio: string | null;
         privacy: { profileVisibility?: string } | null;
+        avatar_media_id: string | null;
       }>(
-        "SELECT u.username, u.created_at, p.display_name, p.bio, p.privacy FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.username = $1 AND u.status = 'active' LIMIT 1",
+        "SELECT u.username, u.created_at, p.display_name, p.bio, p.privacy, p.avatar_media_id FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.username = $1 AND u.status = 'active' LIMIT 1",
         [username],
       );
       const row = res.rows[0];
@@ -513,7 +520,13 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
       if (visibility === 'members' && !viewerAuthenticated) {
         throw forbiddenError('This profile is only visible to signed-in members');
       }
-      return { username: row.username, displayName: row.display_name, bio: row.bio, memberSince: row.created_at };
+      return {
+        username: row.username,
+        displayName: row.display_name,
+        bio: row.bio,
+        memberSince: row.created_at,
+        avatarUrl: row.avatar_media_id ? '/api/v1/users/' + row.username + '/avatar' : null,
+      };
     },
   };
 }

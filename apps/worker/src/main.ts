@@ -24,6 +24,8 @@ import { createMaintenanceService } from './maintenance.js';
 import { createEmailRescuer, type EmailRescuer } from './emails.js';
 import { createEmbeddingHandlers } from './embeddings.js';
 import { createWebhookOutboxHandlers, defaultWebhookDeliver } from './webhooks.js';
+import { createSpamHandlers } from './spam.js';
+import { createMediaHandlers } from './media.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
 
@@ -183,6 +185,9 @@ if (isDirectRun) {
       ...createEmailHandlers(pool, emailTransport),
       ...createEmbeddingHandlers(pool),
       ...createWebhookOutboxHandlers(pool),
+      // Phase 21: AI moderation scoring + media scan/thumbnail pipeline.
+      ...createSpamHandlers(pool),
+      ...createMediaHandlers(pool, { mediaRoot: process.env['MEDIA_ROOT'] ?? './data/media' }),
     },
     emailRescuer: createEmailRescuer(pool, emailTransport),
     webhookDispatcher: createWebhookDispatcher(pool, defaultWebhookDeliver()),

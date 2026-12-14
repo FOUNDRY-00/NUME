@@ -60,3 +60,20 @@ export {
   type WebhookDeliverFn,
   type WebhookDispatcher,
 } from './webhook.js';
+export {
+  classifySpam,
+  SPAM_REVIEW_THRESHOLD,
+  SPAM_BLOCK_THRESHOLD,
+  type SpamInput,
+  type SpamVerdict,
+  type SpamAction,
+} from './spam.js';
+export {
+  scanMediaBytes,
+  imageDimensions,
+  planThumbSize,
+  encodePngThumbnail,
+  EICAR_TEST_STRING,
+  type MediaScanResult,
+  type ImageDimensions,
+} from './media.js';

@@ -145,8 +145,8 @@ export function createModerationService(pool: DbPool, options: ModerationService
       await requireModerator(community.id, moderatorId);
       const status = opts.status ?? null;
       const res = await pool.query(
-        "SELECT r.id, r.target_type, r.target_id, r.reason, r.details, r.status, r.resolution, r.created_at, r.resolved_at, ru.username::text AS reporter_username " +
-          "FROM content_reports r JOIN users ru ON ru.id = r.reporter_id " +
+        "SELECT r.id, r.target_type, r.target_id, r.reason, r.details, r.status, r.resolution, r.source, r.created_at, r.resolved_at, ru.username::text AS reporter_username " +
+          "FROM content_reports r LEFT JOIN users ru ON ru.id = r.reporter_id " +
           "WHERE r.community_id = $1 AND ($2::text IS NULL OR r.status = $2) " +
           "ORDER BY r.created_at DESC LIMIT $3 OFFSET $4",
         [community.id, status, Math.min(Math.max(opts.limit ?? 50, 1), 100), Math.max(opts.offset ?? 0, 0)],
@@ -157,6 +157,7 @@ export function createModerationService(pool: DbPool, options: ModerationService
         targetId: r.target_id,
         reason: r.reason,
         details: r.details,
+        source: r.source ?? 'user',
         status: r.status,
         resolution: r.resolution,
         reporterUsername: r.reporter_username,

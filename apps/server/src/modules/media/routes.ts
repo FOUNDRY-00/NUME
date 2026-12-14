@@ -65,4 +65,26 @@ export async function mediaRoutes(app: FastifyInstance, opts: MediaRoutesOptions
     if (!isValidMediaId(id)) throw validationError("Invalid media id");
     return media.remove(session.userId, id);
   });
+
+  // Phase 21: avatar wiring.
+  app.put("/api/v1/me/avatar", async (request) => {
+    const session = await requireAuth(request);
+    const rawMime = request.headers["content-type"];
+    const mime = Array.isArray(rawMime) ? rawMime[0] : rawMime;
+    const normalized = typeof mime === "string" ? mime.split(";")[0]?.trim() ?? "" : undefined;
+    return media.setAvatar(session.userId, { mime: normalized, bytes: request.body });
+  });
+
+  app.delete("/api/v1/me/avatar", async (request) => {
+    const session = await requireAuth(request);
+    return media.clearAvatar(session.userId);
+  });
+
+  // Public: profile avatars are readable without a session.
+  app.get("/api/v1/users/:username/avatar", async (request, reply) => {
+    const params = request.params as { username?: string };
+    const avatar = await media.getAvatarByUsername(String(params.username ?? ""));
+    void reply.type(avatar.mime);
+    return avatar.bytes;
+  });
 }
