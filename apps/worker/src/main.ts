@@ -26,6 +26,7 @@ import { createEmailRescuer, type EmailRescuer } from './emails.js';
 import { createEmbeddingHandlers } from './embeddings.js';
 import { createWebhookOutboxHandlers, defaultWebhookDeliver } from './webhooks.js';
 import { createSpamHandlers } from './spam.js';
+import { createTrustHandlers } from './trust.js';
 import { createMediaHandlers } from './media.js';
 
 export type JobHandler = (job: JobRecord) => Promise<void>;
@@ -209,10 +210,15 @@ if (isDirectRun) {
       ...createWebhookOutboxHandlers(pool),
       // Phase 21: AI moderation scoring + media scan/thumbnail pipeline.
       ...createSpamHandlers(pool),
+      // Phase 25: autonomous, event-driven trust recomputation.
+      ...createTrustHandlers(pool),
       ...createMediaHandlers(pool, { mediaRoot: process.env['MEDIA_ROOT'] ?? './data/media' }),
     },
     emailRescuer: createEmailRescuer(pool, emailTransport),
-    webhookDispatcher: createWebhookDispatcher(pool, defaultWebhookDeliver()),
+    webhookDispatcher: createWebhookDispatcher(pool, defaultWebhookDeliver(), {
+      // Phase 25: attach an Ed25519 (PQ-slot) signature when a key is configured.
+      hybridPrivateKeyPem: process.env['WEBHOOK_ED25519_KEY'] || undefined,
+    }),
   });
   // Phase 24: near-real-time dispatch — LISTEN/NOTIFY nudges the loop on
   // every outbox insert; the 1s poll stays as the safety net.

@@ -19,6 +19,7 @@ import { aiModerationMediaMigration } from './018_ai_moderation_media.js';
 import { federationMigration } from './019_federation.js';
 import { sharedKvMigration } from './020_shared_kv.js';
 import { eventBackboneMigration } from './021_event_backbone.js';
+import { trustCollabMigration } from './022_trust_collab.js';
 
 // Forward-only migration list. Every migration must be registered here
 // exactly once, in numeric order.
@@ -44,4 +45,5 @@ export const allMigrations = [
   federationMigration,
   sharedKvMigration,
   eventBackboneMigration,
+  trustCollabMigration,
 ];

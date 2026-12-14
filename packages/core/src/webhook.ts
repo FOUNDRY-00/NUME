@@ -4,9 +4,12 @@
  * injected so tests can stub it and operators can proxy it.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { signHybrid, WEBHOOK_HYBRID_HEADER } from './pqcrypto.js';
 import type { DbPool } from './db/pool.js';
 
 export const WEBHOOK_SIGNATURE_HEADER = 'X-NUME-Signature';
+/** Phase 25: hybrid (PQ-ready) signature header, set when a key is configured. */
+export const WEBHOOK_HYBRID_HEADER = 'X-NUME-Signature-v2';
 export const WEBHOOK_MAX_ATTEMPTS = 5;
 
 /** Stripe-style signature: "t=<unix>,v1=hmac_sha256(<t>.<body>)". */
@@ -76,7 +79,7 @@ interface DeliveryDetailRow {
 export function createWebhookDispatcher(
   pool: DbPool,
   deliver: WebhookDeliverFn,
-  opts: { maxAttempts?: number; batchSize?: number; backoffBaseSeconds?: number } = {},
+  opts: { maxAttempts?: number; batchSize?: number; backoffBaseSeconds?: number; hybridPrivateKeyPem?: string } = {},
 ): WebhookDispatcher {
   const maxAttempts = opts.maxAttempts ?? WEBHOOK_MAX_ATTEMPTS;
   const batchSize = opts.batchSize ?? 10;
@@ -109,6 +112,12 @@ export function createWebhookDispatcher(
           'X-NUME-Delivery': dr.id,
         };
         headers[WEBHOOK_SIGNATURE_HEADER] = signWebhookPayload(dr.secret, body, Math.floor(Date.now() / 1000));
+        if (opts.hybridPrivateKeyPem) {
+          headers[WEBHOOK_HYBRID_HEADER] = signHybrid(body, {
+            hmacSecret: dr.secret,
+            ed25519PrivateKeyPem: opts.hybridPrivateKeyPem,
+          });
+        }
         let result: WebhookDeliveryResult;
         try {
           result = await deliver(dr.url, headers, body);

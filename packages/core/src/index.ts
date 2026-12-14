@@ -105,3 +105,20 @@ export {
   type OutboxEventListener,
   type OutboxEventListenerOptions,
 } from './eventbus.js';
+export {
+  signHybrid,
+  verifyHybrid,
+  sha3_256,
+  WEBHOOK_HYBRID_HEADER,
+  PQ_READY_ALGORITHMS,
+  type PqAlgorithm,
+  type HybridSignOptions,
+  type HybridVerifyOptions,
+} from './pqcrypto.js';
+export {
+  mergeRegisters,
+  applyLocal,
+  converges,
+  ZERO_REGISTER,
+  type LwwRegister,
+} from './crdt.js';

@@ -54,6 +54,8 @@ import { createRealtimeService } from "./modules/realtime/public-api.js";
 import { realtimeRoutes } from "./modules/realtime/routes.js";
 import { createFederationService } from "./modules/federation/public-api.js";
 import { federationRoutes } from "./modules/federation/routes.js";
+import { createCollabService } from "./modules/collab/public-api.js";
+import { collabRoutes } from "./modules/collab/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -235,6 +237,10 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
     const trust = createTrustService(pool);
     void app.register(trustRoutes, { trust, identity });
+
+    // Phase 25: CRDT collaborative drafts.
+    const collab = createCollabService(pool);
+    void app.register(collabRoutes, { collab, identity });
 
     // Phase 20: OAuth apps/webhooks + real-time SSE stream.
     void app.register(oauthRoutes, { apps, identity });

@@ -7,6 +7,14 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
 - Phase 23 adds shared rate limiting/cache (shared_kv), read-replica
   routing and a DB circuit breaker; full multi-node deployment (shared
   nothing workers, autoscaling, multi-region) is still future work.
+- Collaborative drafts (Phase 25) use a last-writer-wins register with
+  Lamport clocks; per-character sequence CRDTs and the full local-first
+  sync protocol are future work.
+- Post-quantum readiness (Phase 25) is an envelope + Ed25519 slot; ML-DSA
+  or other NIST PQC signatures land when Node exposes them, with no
+  receiver format change. KEM-based PQC key exchange is future work.
+- Trust recomputation is event-driven (Phase 25) with an explainable
+  report; scheduled full-population recompute sweeps are future work.
 - Ranking tuned for moderate scale; the runtime-configurable engine (Phase 7)
   is the tuning surface, not a personalization ML system.
 - Semantic search (Phase 19) uses a deterministic hashing embedder

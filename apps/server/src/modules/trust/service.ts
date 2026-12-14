@@ -59,6 +59,24 @@ export function createTrustService(pool: DbPool) {
       }
       return recompute(userId);
     },
+
+    /** Phase 25: explainable trust history (autonomous recomputations). */
+    async history(userId: string, limit = 20) {
+      const res = await pool.query<{ id: string; score: number; band: string; changed: boolean; source: string; created_at: Date }>(
+        'SELECT id, score, band, changed, source, created_at FROM trust_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2',
+        [userId, Math.min(Math.max(limit, 1), 100)],
+      );
+      return {
+        events: res.rows.map((r) => ({
+          id: r.id,
+          score: Number(r.score),
+          band: r.band,
+          changed: r.changed,
+          source: r.source,
+          createdAt: r.created_at,
+        })),
+      };
+    },
   };
 }
 
