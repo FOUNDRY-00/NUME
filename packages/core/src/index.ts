@@ -100,3 +100,8 @@ export {
 } from './circuitbreaker.js';
 export { createReadRoutingPool, type ReadRoutingOptions } from './readpool.js';
 export { createSecretVault, SEALED_PREFIX, type SecretVault } from './vault.js';
+export {
+  createOutboxEventListener,
+  type OutboxEventListener,
+  type OutboxEventListenerOptions,
+} from './eventbus.js';

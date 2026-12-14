@@ -154,6 +154,29 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
       const applied = await runMigrations(pool, allMigrations);
       if (applied.length > 0) logger.info("migrations applied", { count: applied.length });
     });
+    const apps = createOauthService(pool);
+
+    // Phase 24: API-wide OAuth scope enforcement. Bearer tokens from OAuth
+    // apps need `read` for GET/HEAD/OPTIONS and `write` for anything
+    // mutating, on every API route. Session cookies and anonymous traffic
+    // are unaffected; invalid tokens stay a per-route concern.
+    app.addHook("onRequest", async (request) => {
+      const header = request.headers.authorization;
+      if (!header || !header.startsWith("Bearer ")) return;
+      const token = header.slice(7);
+      if (!token.startsWith("nume_oat_")) return;
+      const path = request.url.split("?")[0];
+      if (path.startsWith("/api/v1/oauth/")) return;
+      const resolved = await apps.resolveToken(token);
+      if (!resolved) return;
+      const scopes = (resolved as { scopes?: string[] }).scopes ?? [];
+      const method = request.method.toUpperCase();
+      const needed = method === "GET" || method === "HEAD" || method === "OPTIONS" ? "read" : "write";
+      if (!scopes.includes(needed)) {
+        throw forbiddenError("OAuth token lacks the '" + needed + "' scope");
+      }
+    });
+
     const identity = createIdentityService(pool, { appSecret: config.appSecret });
     void app.register(identityRoutes, {
       service: identity,
@@ -214,7 +237,6 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     void app.register(trustRoutes, { trust, identity });
 
     // Phase 20: OAuth apps/webhooks + real-time SSE stream.
-    const apps = createOauthService(pool);
     void app.register(oauthRoutes, { apps, identity });
     const realtime = createRealtimeService(pool);
     void app.register(realtimeRoutes, { realtime, identity, apps });

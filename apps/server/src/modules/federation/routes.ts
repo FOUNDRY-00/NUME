@@ -102,6 +102,13 @@ export async function federationRoutes(app: FastifyInstance, opts: FederationRou
     return { accepted: true, ...result };
   });
 
+  // Phase 24: read-only mirror of federated notes.
+  app.get("/api/v1/federation/timeline", async (request) => {
+    await requireFederationEnabled();
+    const query = request.query as { limit?: string };
+    return federation.remoteTimeline(query.limit ? Number(query.limit) : 50);
+  });
+
   app.post("/api/v1/me/federation/follow", async (request) => {
     const session = await requireAuth(request);
     await requireFederationEnabled();

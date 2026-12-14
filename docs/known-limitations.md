@@ -17,12 +17,13 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
   notification polling; WebSocket transport and multi-node fan-out are
   future work. OAuth tokens authorize the realtime stream and identity
   endpoints; API-wide scope enforcement is future work.
-- Federation (Phase 22) is an opt-in spike, off by default: WebFinger,
-  actor documents, HTTP-signed inbox delivery and Follow/Undo/Accept
-  handling only. Remote content is not mirrored into local feeds; instance
-  blocklist UI, key rotation and follower feeds are future work. Local
-  actor private keys are stored unencrypted in actor_keys; encryption at
-  rest is future work.
+- Federation (Phase 22, extended in Phase 24) is opt-in, off by default:
+  WebFinger, actor documents, HTTP-signed inbox delivery, Follow/Undo/Accept
+  handling and read-only Note mirroring into a federation timeline. Remote
+  notes do not yet appear in local ranking feeds and outbound notes are not
+  yet federated; instance blocklist UI, key rotation and follower feeds are
+  future work. Actor private keys are sealed with the Phase 23 vault; a
+  dedicated KMS and key rotation are future work.
 
 ## Messaging & notifications
 

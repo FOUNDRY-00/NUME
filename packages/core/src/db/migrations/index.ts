@@ -18,6 +18,7 @@ import { realtimeOauthMigration } from './017_realtime_oauth.js';
 import { aiModerationMediaMigration } from './018_ai_moderation_media.js';
 import { federationMigration } from './019_federation.js';
 import { sharedKvMigration } from './020_shared_kv.js';
+import { eventBackboneMigration } from './021_event_backbone.js';
 
 // Forward-only migration list. Every migration must be registered here
 // exactly once, in numeric order.
@@ -42,4 +43,5 @@ export const allMigrations = [
   aiModerationMediaMigration,
   federationMigration,
   sharedKvMigration,
+  eventBackboneMigration,
 ];

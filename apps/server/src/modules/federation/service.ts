@@ -267,6 +267,38 @@ export function createFederationService(pool: DbPool, options: FederationService
               [user.id, objId],
             );
           }
+        } else if ((type === 'Create' || type === 'Delete') && actor) {
+          const obj = activity.object;
+          const objUri =
+            typeof obj === 'string'
+              ? obj
+              : typeof obj === 'object' && obj !== null
+                ? String((obj as Record<string, unknown>).id ?? '')
+                : '';
+          if (type === 'Create') {
+            const note = typeof obj === 'object' && obj !== null ? (obj as Record<string, unknown>) : null;
+            if (note && String(note.type ?? '') === 'Note') {
+              const rawContent = typeof note.content === 'string' ? note.content : '';
+              const text = rawContent
+                .replace(/<[^>]*>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 5000);
+              await pool.query(
+                'INSERT INTO remote_objects (uri, actor_uri, content_text, content_raw, published_at) ' +
+                  'VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, now())) ON CONFLICT (uri) DO NOTHING',
+                [
+                  objUri || 'urn:nume:unidentified:' + randomUUID(),
+                  actor,
+                  text,
+                  JSON.stringify(note),
+                  typeof note.published === 'string' ? note.published : null,
+                ],
+              );
+            }
+          } else if (objUri) {
+            await pool.query('DELETE FROM remote_objects WHERE uri = $1 AND actor_uri = $2', [objUri, actor]);
+          }
         } else {
           handled = false;
         }
@@ -324,6 +356,32 @@ export function createFederationService(pool: DbPool, options: FederationService
         [userId, targetUri, activityUri],
       );
       return { followUri: activityUri, delivered: delivered.ok, status: 'pending' as const };
+    },
+
+    /** Read-only mirror of federated notes (Phase 24). */
+    async remoteTimeline(limit = 50) {
+      const res = await pool.query<{
+        uri: string;
+        content_text: string;
+        published_at: Date;
+        actor_uri: string;
+        name: string | null;
+        handle: string | null;
+      }>(
+        'SELECT ro.uri, ro.content_text, ro.published_at, ro.actor_uri, ra.name, ra.handle FROM remote_objects ro ' +
+          'LEFT JOIN remote_actors ra ON ra.uri = ro.actor_uri ORDER BY ro.published_at DESC LIMIT $1',
+        [Math.min(Math.max(limit, 1), 100)],
+      );
+      return {
+        items: res.rows.map((r) => ({
+          uri: r.uri,
+          actorUri: r.actor_uri,
+          actorName: r.name,
+          actorHandle: r.handle,
+          content: r.content_text,
+          publishedAt: r.published_at,
+        })),
+      };
     },
 
     async listFollows(userId: string) {

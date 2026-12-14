@@ -11,6 +11,7 @@ import {
   createLogger,
   createOutboxDispatcher,
   failJob,
+  createOutboxEventListener,
   type DbPool,
   type JobRecord,
   type Logger,
@@ -55,6 +56,7 @@ export class Worker {
   private lastWebhookMs = 0;
   private stopping = false;
   private wakeup: (() => void) | null = null;
+  private nudged = false;
 
   constructor(options: WorkerOptions) {
     this.pool = createDbPool(options.databaseUrl);
@@ -93,6 +95,16 @@ export class Worker {
       }
     }
     return { outbox: outboxCount, jobs: processed };
+  }
+
+  /** Phase 24: external nudges (LISTEN/NOTIFY) wake the loop instantly. */
+  wake(): void {
+    this.nudged = true;
+    if (this.wakeup) {
+      const w = this.wakeup;
+      this.wakeup = null;
+      w();
+    }
   }
 
   async run(): Promise<void> {
@@ -147,11 +159,21 @@ export class Worker {
 
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => {
-      this.wakeup = resolve;
+      if (this.nudged) {
+        this.nudged = false;
+        resolve();
+        return;
+      }
       const timer = setTimeout(() => {
         this.wakeup = null;
+        this.nudged = false;
         resolve();
       }, ms);
+      this.wakeup = () => {
+        this.nudged = false;
+        clearTimeout(timer);
+        resolve();
+      };
       void timer;
     });
   }
@@ -192,7 +214,21 @@ if (isDirectRun) {
     emailRescuer: createEmailRescuer(pool, emailTransport),
     webhookDispatcher: createWebhookDispatcher(pool, defaultWebhookDeliver()),
   });
-  process.on('SIGTERM', () => worker.stop());
-  process.on('SIGINT', () => worker.stop());
+  // Phase 24: near-real-time dispatch — LISTEN/NOTIFY nudges the loop on
+  // every outbox insert; the 1s poll stays as the safety net.
+  const eventListener = createOutboxEventListener({
+    databaseUrl,
+    onEvent: () => worker.wake(),
+    onError: (err) => logger.error('event listener error', { err: String(err) }),
+  });
+  void eventListener.start();
+  process.on('SIGTERM', () => {
+    void eventListener.stop();
+    worker.stop();
+  });
+  process.on('SIGINT', () => {
+    void eventListener.stop();
+    worker.stop();
+  });
   void worker.run();
 }
