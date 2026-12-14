@@ -33,6 +33,7 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 - Phase 23: scale-out foundations — a Postgres-backed shared key-value store (shared_kv) with cache and cross-node fixed-window rate limiting (the auth throttle is now cluster-wide; in-memory fallbacks for no-DB mode), read-replica routing (SELECT/WITH without locking clauses go to an optional DATABASE_REPLICA_URL replica), a database circuit breaker (closed/open/half-open, fail-fast, env-tunable threshold) wrapping the request-path pool, and an AES-256-GCM/HKDF secrets vault now sealing federation signing keys at rest — done (Redis-compatible stores, full OpenTelemetry tracing and per-module bulkheads are future work).
 - Phase 24: power features I — real-time event backbone (a migration-installed trigger pg_notify's every outbox insert on the `nume_events` channel; the worker listens via LISTEN/NOTIFY and is nudged to dispatch instantly, keeping the 1s poll as fallback), federation content mirroring (signed Create/Note deliveries are sanitized and stored in remote_objects, Delete removes them, and a read-only GET /api/v1/federation/timeline exposes the merged remote timeline), and API-wide OAuth scope enforcement (bearer tokens now need `read` for GET/HEAD and `write` for mutating methods on every route, enforced by a single request hook) — done (outbound note federation, remote notes in local ranking feeds, WAL logical-replication streaming and self-hosted neural models are future work).
 - Phase 25: futuristic differentiators — post-quantum-ready hybrid webhook signatures (an `X-NUME-Signature-v2` envelope carrying HMAC-SHA256 plus an algorithm-tagged asymmetric slot filled by Ed25519 today, so an NIST PQC algorithm drops in with no receiver format change; SHA3-256 for hash agility; worker support via `WEBHOOK_ED25519_KEY`), autonomous trust (every post/comment/follow event re-runs the Phase 18 scorer, journaled to `trust_events`, broadcast as `trust.updated`, with an explainable self-service `GET /api/v1/me/trust` report), and CRDT collaboration (a deterministic LWW-register engine with Lamport clocks powering convergent post drafts via `GET/PUT /api/v1/posts/:id/draft`) — done (per-character sequence CRDTs, the full local-first sync protocol and KEM-based PQC key exchange are future work).
+- Phase 26: deployment hardening - a worker image (the background worker is now containerized), a hardened server image with a built-in HEALTHCHECK that also ships the web client and the compiled core library, a production Docker Compose stack (pgvector Postgres, server, worker, Caddy reverse proxy with automatic HTTPS, health-gated startup order, shared media and pgdata volumes), a complete .env.example template, a one-command deploy script with post-deploy health verification, and an operations alerting checklist (docs/ops/alerting.md) - done (image registry publishing, Kubernetes manifests and provisioned Grafana dashboards are future work).
 - Phase 4: communities — creation, membership, role hierarchy (owner/admin/mod), rules, bans, invitations, discovery, per-community audit log — done.
 
 ## Stack
@@ -47,6 +48,14 @@ and deployment are NUME-owned. It does not depend on any third-party social plat
 | Deployment | Linux, Docker Compose, self-hosted |
 
 See `docs/adr/` for architecture decisions.
+
+## Deployment (production)
+
+    cp .env.example .env    # fill in secrets and your domain
+    ./scripts/deploy.sh     # build, start postgres + server + worker + Caddy, verify health
+
+Migrations run automatically at server startup. See docs/ops/alerting.md
+for the minimum monitoring alert set.
 
 ## Development
 
