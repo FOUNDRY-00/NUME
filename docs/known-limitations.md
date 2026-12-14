@@ -28,8 +28,9 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
   is no scheduling UI (operated via env/deployment).
 - Email retry is capped at 5 attempts; bounce/complaint (suppression-list)
   handling is not implemented.
-- The API returns verification/reset tokens in non-production environments;
-  removed with the web client phase.
+- Closed in Phase 17: tokens are no longer returned in production; the
+  zero-dependency web client ships with the server (React/Next client with
+  full WCAG audit is future work).
 
 ## Trust & safety
 

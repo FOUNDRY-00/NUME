@@ -38,6 +38,7 @@ import { createMediaService, IMAGE_MIMES, VIDEO_MIMES } from "./modules/media/pu
 import { mediaRoutes } from "./modules/media/routes.js";
 import { createAdminService } from "./modules/admin/public-api.js";
 import { adminRoutes } from "./modules/admin/routes.js";
+import { webRoutes, defaultWebRoot } from "./web.js";
 import { createDeveloperService } from "./modules/developer/public-api.js";
 import { developerRoutes } from "./modules/developer/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
@@ -134,6 +135,7 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     void app.register(identityRoutes, {
       service: identity,
       secureCookies: config.nodeEnv === "production",
+      exposeVerificationTokens: config.nodeEnv !== "production",
     });
     const communities = createCommunitiesService(pool);
     void app.register(communitiesRoutes, { communities, identity, secureCookies: config.nodeEnv === "production" });
@@ -179,6 +181,10 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     const developer = createDeveloperService(pool, createRateLimiter());
     void app.register(developerRoutes, { developer, identity });
   }
+
+  // Phase 17: host the zero-dependency web client (registered last so
+  // API routes always win).
+  void app.register(webRoutes, { root: defaultWebRoot() });
 
   app.setErrorHandler((err, request, reply) => {
     if (err instanceof AppError) {

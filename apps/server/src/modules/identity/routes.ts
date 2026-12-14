@@ -38,6 +38,8 @@ function bearerToken(request: FastifyRequest): string | null {
 export interface IdentityRoutesOptions {
   service: IdentityService;
   secureCookies: boolean;
+  /** Phase 17: verification tokens are never returned in production. */
+  exposeVerificationTokens?: boolean;
 }
 
 export async function identityRoutes(app: FastifyInstance, opts: IdentityRoutesOptions): Promise<void> {
@@ -63,7 +65,9 @@ export async function identityRoutes(app: FastifyInstance, opts: IdentityRoutesO
     void reply.status(201);
     return {
       user: { id: result.userId, email: result.email, username: result.username },
-      verificationToken: result.verificationToken,
+      ...(opts.exposeVerificationTokens === false
+        ? {}
+        : { verificationToken: result.verificationToken }),
     };
   });
 

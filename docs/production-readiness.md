@@ -22,9 +22,9 @@ evidence in the repository; open pre-GA items are explicit.
 
 ## Known gaps before GA
 
-1. Web client (front-end phase): the API returns verification/reset tokens
-   in non-production environments; that exposure is removed together with
-   the first web client.
+1. ~~Web client~~ Closed in Phase 17: a zero-dependency accessible web client
+   ships with the server, and verification/reset tokens are no longer returned
+   in production (test/development keeps the convenience).
 2. Federation, E2E-encrypted messaging: out of scope for v1 (roadmap).
 3. Billing integration beyond rate tiers (plans, invoicing, webhooks).
 4. Shared-store rate limiting for multi-node deployments.
