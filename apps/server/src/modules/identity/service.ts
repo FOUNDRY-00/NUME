@@ -14,6 +14,7 @@ import {
   validationError,
   writeAudit,
   type DbPool,
+  verifyProof,
 } from '@nume/core';
 import { hashPassword, validatePasswordStrength, verifyPassword } from './passwords.js';
 import { decryptSecret, deriveKey, encryptSecret } from './secretbox.js';
@@ -113,7 +114,7 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
   }
 
   return {
-    async register(input: { email: string; username: string; password: string; ip?: string | null }) {
+    async register(input: { email: string; username: string; password: string; ip?: string | null; pow?: { challenge: string; nonce: string } | null }) {
       const email = input.email.trim().toLowerCase();
       const username = input.username.trim();
       if (!isValidEmail(email)) throw validationError('Invalid email address');
@@ -128,6 +129,23 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
       );
       if (regOpen.rows.length > 0 && regOpen.rows[0].value === false) {
         throw forbiddenError("Registration is currently closed");
+      }
+      // Phase 18: optional proof-of-work gate for open registration.
+      const powRequired = await pool.query<{ value: boolean }>(
+        "SELECT value FROM platform_config WHERE key = 'registration_pow_required'",
+      );
+      if (powRequired.rows.length > 0 && powRequired.rows[0].value === true) {
+        const proof = input.pow;
+        if (!proof || !verifyProof(proof.challenge, proof.nonce, 4)) {
+          throw forbiddenError("A valid proof-of-work is required to register");
+        }
+        const consumed = await pool.query(
+          "UPDATE pow_challenges SET used_at = now() WHERE challenge = $1 AND used_at IS NULL AND expires_at > now() AND difficulty = 4 RETURNING id",
+          [proof.challenge],
+        );
+        if (consumed.rows.length === 0) {
+          throw forbiddenError("A valid proof-of-work is required to register");
+        }
       }
       const passwordHash = await hashPassword(input.password);
       try {
@@ -155,6 +173,26 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
         if (isUniqueViolation(err)) throw conflictError("Email or username already taken");
         throw err;
       }
+    },
+
+    async powStatus() {
+      const res = await pool.query<{ value: boolean }>(
+        "SELECT value FROM platform_config WHERE key = 'registration_pow_required'",
+      );
+      return {
+        required: res.rows.length > 0 && res.rows[0].value === true,
+        algorithm: "sha256",
+        difficulty: 4,
+      };
+    },
+
+    async issuePowChallenge() {
+      const challenge = generateToken();
+      await pool.query(
+        "INSERT INTO pow_challenges (challenge, difficulty, expires_at) VALUES ($1, 4, now() + interval '15 minutes')",
+        [challenge],
+      );
+      return { challenge, difficulty: 4, algorithm: "sha256", expiresInMinutes: 15 };
     },
 
     async verifyEmail(token: string) {

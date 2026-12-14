@@ -13,6 +13,8 @@ export {
 export { writeAudit, type AuditEntry } from './audit.js';
 export { createDbPool, type DbPool } from './db/pool.js';
 export { createRateLimiter, type RateLimiter, type RateLimitDecision } from './ratelimit.js';
+export { computeTrustScore, type TrustSignals, type TrustBand, type TrustResult } from './trust.js';
+export { generateChallenge, meetsDifficulty, verifyProof, DEFAULT_POW_DIFFICULTY, POW_ALGORITHM } from './pow.js';
 export { runMigrations, type Migration } from './db/migrate.js';
 export { allMigrations } from './db/migrations/index.js';
 export {

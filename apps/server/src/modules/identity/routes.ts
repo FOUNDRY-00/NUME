@@ -55,12 +55,15 @@ export async function identityRoutes(app: FastifyInstance, opts: IdentityRoutesO
   }
 
   app.post("/api/v1/auth/register", async (request, reply) => {
-    const body = (request.body ?? {}) as { email?: string; username?: string; password?: string };
+    const body = (request.body ?? {}) as { email?: string; username?: string; password?: string; pow?: { challenge?: string; nonce?: string } };
     const result = await service.register({
       email: String(body.email ?? ""),
       username: String(body.username ?? ""),
       password: String(body.password ?? ""),
       ip: request.ip,
+      pow: body.pow && body.pow.challenge && body.pow.nonce
+        ? { challenge: String(body.pow.challenge), nonce: String(body.pow.nonce) }
+        : null,
     });
     void reply.status(201);
     return {
@@ -69,6 +72,14 @@ export async function identityRoutes(app: FastifyInstance, opts: IdentityRoutesO
         ? {}
         : { verificationToken: result.verificationToken }),
     };
+  });
+
+  app.get("/api/v1/auth/pow-status", async () => {
+    return service.powStatus();
+  });
+
+  app.get("/api/v1/auth/pow-challenge", async () => {
+    return service.issuePowChallenge();
   });
 
   app.get("/api/v1/auth/verify-email", async (request) => {

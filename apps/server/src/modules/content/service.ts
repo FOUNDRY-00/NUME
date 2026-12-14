@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: c45086855e4cc5298765d5ceb263021525887d8b)/**
+/**
  * Content domain service (Phase 5): posts, lifecycle, polls.
  * Community authorization is delegated to the communities module via its
  * public API; media-backed post types arrive with the media module (Phase 11).
@@ -163,6 +163,13 @@ export function createContentService(pool: DbPool, options: ContentServiceOption
       if (!communityId) throw notFoundError("Community not found");
       const canPost = await communities.canPost(communityId, actorId);
       if (!canPost) throw forbiddenError("You cannot post in this community");
+      // Phase 18: trust gate - restricted accounts cannot post links.
+      if (input.url) {
+        const band = await pool.query<{ band: string }>('SELECT band FROM user_trust WHERE user_id = $1', [actorId]);
+        if (band.rows[0] && band.rows[0].band === 'restricted') {
+          throw forbiddenError("Your account is restricted from posting links. Participate constructively to build trust.");
+        }
+      }
       const isMediaPost = input.type === "image" || input.type === "video" || input.type === "gallery";
       const postMediaIds = input.mediaIds ?? [];
       if (isMediaPost) {

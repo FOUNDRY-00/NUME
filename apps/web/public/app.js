@@ -269,6 +269,18 @@ function viewLogin() {
   focusMain();
 }
 
+async function solvePow() {
+  const challenge = await api("/api/v1/auth/pow-challenge");
+  const prefix = "0".repeat(challenge.difficulty);
+  const encoder = new TextEncoder();
+  for (let nonce = 0; nonce < 100000000; nonce++) {
+    const digest = await crypto.subtle.digest("SHA-256", encoder.encode(challenge.challenge + ":" + nonce));
+    const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (hex.startsWith(prefix)) return { challenge: challenge.challenge, nonce: String(nonce) };
+  }
+  return null;
+}
+
 function viewRegister() {
   app.innerHTML =
     "<h1>Join NUME</h1>" +
@@ -287,6 +299,15 @@ function viewRegister() {
       password: document.getElementById("password").value,
     };
     try {
+      let pow = null;
+      try {
+        const status = await api("/api/v1/auth/pow-status");
+        if (status.required) {
+          pow = await solvePow();
+          if (!pow) { toast("Proof-of-work unavailable, please retry.", "error"); return; }
+        }
+      } catch { /* server without PoW */ }
+      if (pow) body.pow = pow;
       const result = await api("/api/v1/auth/register", { method: "POST", body });
       if (result.verificationToken) {
         // Development convenience only; production sends the link by email.

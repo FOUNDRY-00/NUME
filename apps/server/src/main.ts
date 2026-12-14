@@ -41,6 +41,8 @@ import { adminRoutes } from "./modules/admin/routes.js";
 import { webRoutes, defaultWebRoot } from "./web.js";
 import { createDeveloperService } from "./modules/developer/public-api.js";
 import { developerRoutes } from "./modules/developer/routes.js";
+import { createTrustService } from "./modules/trust/public-api.js";
+import { trustRoutes } from "./modules/trust/routes.js";
 import { communitiesRoutes } from "./modules/communities/routes.js";
 
 export interface BuiltServer {
@@ -180,6 +182,9 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
     const developer = createDeveloperService(pool, createRateLimiter());
     void app.register(developerRoutes, { developer, identity });
+
+    const trust = createTrustService(pool);
+    void app.register(trustRoutes, { trust, identity });
   }
 
   // Phase 17: host the zero-dependency web client (registered last so
