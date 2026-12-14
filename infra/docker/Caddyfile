@@ -1,0 +1,11 @@
+# NUME reverse proxy: automatic HTTPS via Let's Encrypt.
+# SITE_ADDRESS comes from .env (compose passes the environment through).
+{$SITE_ADDRESS:localhost} {
+    encode zstd gzip
+    reverse_proxy server:3000
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}

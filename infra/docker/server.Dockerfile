@@ -1,20 +1,25 @@
 # NUME server image (multi-stage, reproducible).
+# Runs migrations at startup, serves the API and the built-in web client.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json* ./
-COPY apps/server/package.json apps/server/
-RUN npm ci
 COPY tsconfig.base.json ./
-COPY eslint.config.js ./
-COPY apps/server apps/server
-RUN npm run build -w apps/server
+COPY packages packages
+COPY apps apps
+RUN npm ci
+RUN npm run build -w @nume/core && npm run build -w @nume/server
 
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/packages/core/dist ./packages/core/dist
+COPY --from=build /app/packages/core/package.json ./packages/core/package.json
 COPY --from=build /app/apps/server/dist ./dist
+COPY --from=build /app/apps/server/web ./web
 EXPOSE 3000
 USER node
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5
+  CMD wget -qO- http://127.0.0.1:3000/healthz >/dev/null || exit 1
 CMD ["node", "dist/main.js"]
