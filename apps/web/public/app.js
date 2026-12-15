@@ -20,10 +20,14 @@ function toast(message, kind) {
 
 async function api(path, options) {
   const opts = options || {};
+  const headers = opts.rawBody
+    ? { "Content-Type": opts.rawMime || "application/octet-stream" }
+    : (opts.body ? { "Content-Type": "application/json" } : undefined);
+  const body = opts.rawBody ? opts.rawBody : (opts.body ? JSON.stringify(opts.body) : undefined);
   const res = await fetch(path, {
     method: opts.method || "GET",
-    headers: opts.body ? { "Content-Type": "application/json" } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    headers: headers,
+    body: body,
     credentials: "same-origin",
   });
   let data = null;
@@ -160,6 +164,7 @@ async function viewPost(id) {
       "</div>" +
       (p.body ? '<p class="comment-body">' + esc(p.body) + "</p>" : "") +
       (p.url ? '<p><a href="' + esc(p.url) + '" rel="noopener noreferrer nofollow">' + esc(p.url) + "</a></p>" : "") +
+      (p.media && p.media.length ? '<div class="post-media">' + p.media.map((m) =>
       '<div class="meta"><a href="#/draft/' + esc(p.id || id) + '">Edit draft (collaborative)</a></div>' +
       '<div class="meta" style="margin-top:10px">' +
         '<button class="btn btn-vote" data-vote="1" aria-label="Upvote">\u25b2</button>' +
@@ -169,6 +174,7 @@ async function viewPost(id) {
     '<section aria-label="Comments"><h2>Comments</h2><form id="comment-form" class="stack">' +
       '<label for="comment-body">Add a comment<textarea id="comment-body" required></textarea></label>' +
       '<button class="btn btn-primary" type="submit">Comment</button></form><div id="comment-list"></div></section>';
+  if (p.poll) renderPoll(id, p.poll);
   const list = app.querySelector("#comment-list");
   list.innerHTML = tree.length === 0
     ? '<p class="empty">No comments yet.</p>'
@@ -204,30 +210,115 @@ async function viewPost(id) {
   focusMain();
 }
 
+// Phase 29: poll rendering and voting (Phase 5 API).
+function renderPoll(postId, poll) {
+  const box = app.querySelector("#poll-view");
+  if (!box) return;
+  const total = (poll.options || []).reduce((acc, o) => acc + o.votes, 0);
+  box.innerHTML = "<h2>Poll</h2>" + (poll.options || []).map((o) => {
+    const pct = total > 0 ? Math.round((o.votes * 100) / total) : 0;
+    const chosen = poll.viewerChoice === o.id;
+      return '<div class="poll-option' + (chosen ? " chosen" : "") + '">' +
+      '<button class="btn" data-vote-option="' + esc(o.id) + '"' + (user ? "" : " disabled") + ">" + esc(o.text) + "</button>" +
+      '<div class="meta"><span>' + esc(String(o.votes)) + " votes - " + esc(String(pct)) + "%</span>" + (chosen ? "<span>your vote</span>" : "") + "</div></div>";
+  }).join("") + '<p class="meta">' + esc(String(total)) + " votes total</p>";
+  box.querySelectorAll("[data-vote-option]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!user) { toast("Log in to vote.", "error"); return; }
+      try {
+        const updated = await api("/api/v1/posts/" + encodeURIComponent(postId) + "/poll/vote", { method: "POST", body: { optionId: btn.dataset.voteOption } });
+        renderPoll(postId, updated);
+        toast("Vote recorded.", "success");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  });
+}
+
+// Phase 29: full composer - text, link, image, video, gallery and poll
+// posts with NSFW/spoiler flags. Media uploads go as raw bytes to
+// /api/v1/media (magic-byte verified server-side); the returned ids are
+// attached on publish.
 async function viewSubmit() {
-  if (!user) { app.innerHTML = '<h1>Submit</h1><p class="empty"><a href="#/login">Log in</a> to post.</p>'; return; }
+  if (!user) { app.innerHTML = '<h1>Submit</h1><p class="empty"><a href="#/login">Log in</a> to post.</p>'; focusMain(); return; }
   let communities = [];
   try {
     const data = await api("/api/v1/communities?limit=100");
     communities = data.communities || [];
   } catch { /* handled below */ }
+  const uploaded = [];
   app.innerHTML =
     "<h1>Submit a post</h1>" +
     '<form id="submit-form" class="stack">' +
       '<label for="community">Community<select id="community" required>' +
         communities.map((c) => '<option value="' + esc(c.slug) + '">c/' + esc(c.slug) + "</option>").join("") +
       "</select></label>" +
+      '<label for="ptype">Type<select id="ptype"><option value="text">Text</option><option value="link">Link</option><option value="image">Image</option><option value="video">Video</option><option value="gallery">Gallery (1-10 files)</option><option value="poll">Poll</option></select></label>' +
       '<label for="title">Title<input id="title" required maxlength="300" /></label>' +
+      '<label for="url" id="url-row" hidden>URL<input id="url" placeholder="https://..." /></label>' +
       '<label for="body">Body<textarea id="body" placeholder="Optional"></textarea></label>' +
+      '<div id="media-box" class="stack" hidden><label for="media-input">Media files<input id="media-input" type="file" accept="image/*,video/*" /></label><div id="media-list" class="meta"></div></div>' +
+      '<div id="poll-box-create" class="stack" hidden>' +
+        '<label for="poll-o1">Poll option 1<input id="poll-o1" /></label>' +
+        '<label for="poll-o2">Poll option 2<input id="poll-o2" /></label>' +
+        '<label for="poll-o3">Poll option 3 (optional)<input id="poll-o3" /></label>' +
+        '<label for="poll-o4">Poll option 4 (optional)<input id="poll-o4" /></label>' +
+      "</div>" +
+      '<label for="nsfw"><input id="nsfw" type="checkbox" /> NSFW</label>' +
+      '<label for="spoiler"><input id="spoiler" type="checkbox" /> Spoiler</label>' +
       '<button class="btn btn-primary" type="submit">Publish</button>' +
     "</form>";
   if (communities.length === 0) {
     toast("Join or create a community first.", "error");
   }
+  const ptype = app.querySelector("#ptype");
+  const mediaBox = app.querySelector("#media-box");
+  const mediaInput = app.querySelector("#media-input");
+  const mediaList = app.querySelector("#media-list");
+  const pollBox = app.querySelector("#poll-box-create");
+  function toggleTypeFields() {
+    const t = ptype.value;
+    app.querySelector("#url-row").hidden = t !== "link";
+    mediaBox.hidden = !(t === "image" || t === "video" || t === "gallery");
+    pollBox.hidden = t !== "poll";
+  }
+  ptype.addEventListener("change", toggleTypeFields);
+  toggleTypeFields();
+  mediaInput.addEventListener("change", async () => {
+    const files = Array.from(mediaInput.files || []);
+    for (const file of files) {
+      if (uploaded.length >= 10) { toast("At most 10 attachments per post.", "error"); break; }
+      try {
+        const bytes = await file.arrayBuffer();
+        const result = await api("/api/v1/media", { method: "POST", rawBody: bytes, rawMime: file.type });
+        uploaded.push({ id: result.mediaId, name: file.name });
+        mediaList.textContent = "Uploaded: " + uploaded.map((m) => m.name).join(", ");
+        toast("Uploaded " + file.name + ".", "success");
+      } catch (err) {
+        toast(file.name + ": " + err.message, "error");
+      }
+    }
+    mediaInput.value = "";
+  });
   app.querySelector("#submit-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const slug = document.getElementById("community").value;
-    const payload = { type: "text", title: document.getElementById("title").value, body: document.getElementById("body").value };
+    const type = ptype.value;
+    const payload = {
+      type: type,
+      title: document.getElementById("title").value,
+      nsfw: document.getElementById("nsfw").checked,
+      spoiler: document.getElementById("spoiler").checked,
+    };
+    const bodyValue = document.getElementById("body").value;
+    if (bodyValue) payload.body = bodyValue;
+    if (type === "link") payload.url = document.getElementById("url").value.trim();
+    if (type === "poll") {
+      const opts = ["poll-o1", "poll-o2", "poll-o3", "poll-o4"].map((id) => document.getElementById(id).value.trim()).filter(Boolean);
+      payload.pollOptions = opts;
+    }
+    if (type === "image" || type === "video" || type === "gallery") payload.mediaIds = uploaded.map((m) => m.id);
     try {
       const created = await api("/api/v1/communities/" + encodeURIComponent(slug) + "/posts", { method: "POST", body: payload });
       toast("Published.", "success");
@@ -238,7 +329,6 @@ async function viewSubmit() {
   });
   focusMain();
 }
-
 function viewLogin() {
   app.innerHTML =
     "<h1>Log in</h1>" +

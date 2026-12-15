@@ -151,3 +151,8 @@ textarea { min-height: 110px; resize: vertical; }
 .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin: 0; padding: 0; }
 .admin-grid dt { color: var(--muted); font-size: 0.8rem; }
 .admin-grid dd { font-size: 1.3rem; font-weight: 600; margin: 0; }
+
+/* Phase 29: polls and media */
+.poll-option { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+.poll-option.chosen { border-color: var(--accent); }
+.post-media img, .post-media video { max-width: 100%; border-radius: 8px; margin: 8px 0; display: block; }
