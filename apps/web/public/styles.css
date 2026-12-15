@@ -156,3 +156,10 @@ textarea { min-height: 110px; resize: vertical; }
 .poll-option { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
 .poll-option.chosen { border-color: var(--accent); }
 .post-media img, .post-media video { max-width: 100%; border-radius: 8px; margin: 8px 0; display: block; }
+
+/* Phase 30: scheduling, spoiler blur, lightbox, moderation */
+.blurred p, .blurred img, .blurred video { filter: blur(14px); }
+.blurred.revealed p, .blurred.revealed img, .blurred.revealed video { filter: none; }
+.lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); display: flex; align-items: center; justify-content: center; z-index: 100; cursor: zoom-out; }
+.lightbox img { max-width: 92vw; max-height: 92vh; }
+.mod-resolve { max-width: 420px; }

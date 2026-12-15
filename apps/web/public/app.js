@@ -162,10 +162,25 @@ async function viewPost(id) {
         "<span>by @" + esc(p.author ?? p.authorId ?? "unknown") + "</span>" +
         "<span>" + esc(when(p.publishedAt || p.createdAt)) + "</span>" +
       "</div>" +
-      (p.body ? '<p class="comment-body">' + esc(p.body) + "</p>" : "") +
       (p.url ? '<p><a href="' + esc(p.url) + '" rel="noopener noreferrer nofollow">' + esc(p.url) + "</a></p>" : "") +
-      (p.media && p.media.length ? '<div class="post-media">' + p.media.map((m) =>
+      ((p.spoiler || p.nsfw)
+        ? '<div id="sensitive-box"><button id="reveal-btn" class="btn">Show sensitive content (spoiler/NSFW)</button><div class="blurred" id="sensitive-content">' +
+            (p.body ? '<p class="comment-body">' + esc(p.body) + "</p>" : "") +
+            (p.media && p.media.length ? '<div class="post-media">' + p.media.map((m) =>
+              (m.mime && m.mime.indexOf("video/") === 0)
+                ? '<video controls src="/api/v1/media/' + esc(m.id) + '"></video>'
+                : '<img src="/api/v1/media/' + esc(m.id) + '" alt="Post attachment" />'
+            ).join("") + "</div>" : "") +
+          "</div></div>"
+        : (p.body ? '<p class="comment-body">' + esc(p.body) + "</p>" : "") +
+          (p.media && p.media.length ? '<div class="post-media">' + p.media.map((m) =>
+            (m.mime && m.mime.indexOf("video/") === 0)
+              ? '<video controls src="/api/v1/media/' + esc(m.id) + '"></video>'
+              : '<img src="/api/v1/media/' + esc(m.id) + '" alt="Post attachment" />'
+          ).join("") + "</div>" : ""))) +
+      '<div id="poll-view"></div>' +
       '<div class="meta"><a href="#/draft/' + esc(p.id || id) + '">Edit draft (collaborative)</a></div>' +
+      (p.communitySlug ? '<div class="meta"><a href="#/mod/' + esc(p.communitySlug) + '/open">Moderation queue</a></div>' : "") +
       '<div class="meta" style="margin-top:10px">' +
         '<button class="btn btn-vote" data-vote="1" aria-label="Upvote">\u25b2</button>' +
         '<button class="btn btn-vote" data-vote="-1" aria-label="Downvote">\u25bc</button>' +
@@ -174,6 +189,15 @@ async function viewPost(id) {
     '<section aria-label="Comments"><h2>Comments</h2><form id="comment-form" class="stack">' +
       '<label for="comment-body">Add a comment<textarea id="comment-body" required></textarea></label>' +
       '<button class="btn btn-primary" type="submit">Comment</button></form><div id="comment-list"></div></section>';
+  const revealBtn = app.querySelector("#reveal-btn");
+  if (revealBtn) {
+    revealBtn.addEventListener("click", () => {
+      const sensitive = app.querySelector("#sensitive-content");
+      if (sensitive) sensitive.classList.add("revealed");
+      revealBtn.remove();
+    });
+  }
+  bindLightbox();
   if (p.poll) renderPoll(id, p.poll);
   const list = app.querySelector("#comment-list");
   list.innerHTML = tree.length === 0
@@ -267,6 +291,7 @@ async function viewSubmit() {
       "</div>" +
       '<label for="nsfw"><input id="nsfw" type="checkbox" /> NSFW</label>' +
       '<label for="spoiler"><input id="spoiler" type="checkbox" /> Spoiler</label>' +
+      '<label for="schedule-at">Schedule for (optional, publishes automatically)<input id="schedule-at" type="datetime-local" /></label>' +
       '<button class="btn btn-primary" type="submit">Publish</button>' +
     "</form>";
   if (communities.length === 0) {
@@ -319,9 +344,14 @@ async function viewSubmit() {
       payload.pollOptions = opts;
     }
     if (type === "image" || type === "video" || type === "gallery") payload.mediaIds = uploaded.map((m) => m.id);
+    const scheduleAt = document.getElementById("schedule-at").value;
+    if (scheduleAt) {
+      payload.status = "scheduled";
+      payload.scheduledFor = new Date(scheduleAt).toISOString();
+    }
     try {
       const created = await api("/api/v1/communities/" + encodeURIComponent(slug) + "/posts", { method: "POST", body: payload });
-      toast("Published.", "success");
+      toast(scheduleAt ? "Post scheduled." : "Published.", "success");
       location.hash = "#/post/" + (created.postId || created.id || "");
     } catch (err) {
       toast(err.message, "error");
@@ -623,6 +653,89 @@ async function viewDraft(postId) {
   focusMain();
 }
 
+// Phase 30: gallery lightbox - click any post image to view it full size.
+function bindLightbox() {
+  app.querySelectorAll(".post-media img").forEach((img) => {
+    img.addEventListener("click", () => {
+      const overlay = document.createElement("div");
+      overlay.className = "lightbox";
+      const full = document.createElement("img");
+      full.src = img.src;
+      full.alt = img.alt || "Post image";
+      overlay.appendChild(full);
+      overlay.addEventListener("click", () => overlay.remove());
+      document.body.appendChild(overlay);
+    });
+  });
+}
+
+// Phase 30: community moderation queue over the Phase 9 API.
+async function viewModeration(slug, status) {
+  status = status || "open";
+  if (!user) { app.innerHTML = '<h1>Moderation</h1><p class="empty"><a href="#/login">Log in</a> as a moderator.</p>'; focusMain(); return; }
+  app.innerHTML =
+    "<h1>Moderation - c/" + esc(slug) + "</h1>" +
+    '<div class="meta" id="mod-status-tabs">' +
+      ["open", "resolved", "dismissed"].map((s) =>
+        '<button class="btn' + (s === status ? " btn-primary" : "") + '" data-mod-status="' + s + '">' + s + "</button>"
+      ).join(" ") +
+    '</div><div id="mod-list" aria-busy="true"><p class="empty">Loading\u2026</p></div>';
+  app.querySelectorAll("[data-mod-status]").forEach((btn) => {
+    btn.addEventListener("click", () => { location.hash = "#/mod/" + encodeURIComponent(slug) + "/" + btn.dataset.modStatus; });
+  });
+  const list = app.querySelector("#mod-list");
+  let data;
+  try {
+    data = await api("/api/v1/communities/" + encodeURIComponent(slug) + "/moderation/reports?status=" + encodeURIComponent(status) + "&limit=50");
+  } catch (err) {
+    list.innerHTML = '<p class="empty">' + esc(err.status === 403 ? "Moderator access required for this community." : err.message) + "</p>";
+    focusMain();
+    return;
+  }
+  list.setAttribute("aria-busy", "false");
+  const reports = data.reports || [];
+  if (reports.length === 0) {
+    list.innerHTML = '<p class="empty">No ' + esc(status) + ' reports.</p>';
+    focusMain();
+    return;
+  }
+  list.innerHTML = reports.map((r) => {
+    const targetLink = r.targetType === "post"
+      ? '<a href="#/post/' + esc(r.targetId) + '">view post</a>'
+      : esc(r.targetType) + " " + esc(String(r.targetId || "").slice(0, 8));
+    const actions = r.status === "open"
+      ? '<form class="stack mod-resolve" data-report="' + esc(r.id) + '">' +
+          '<label>Resolution<select data-role="resolution">' +
+            ["dismiss", "remove_post", "remove_comment", "lock_post", "ban_user"].map((v) => '<option value="' + v + '">' + v + "</option>").join("") +
+          '</select></label>' +
+          '<label>Note<input data-role="note" maxlength="500" /></label>' +
+          '<button class="btn btn-primary" type="submit">Apply</button>' +
+        "</form>"
+      : '<p class="meta">' + esc(r.resolution || "") + (r.resolvedAt ? " - " + esc(when(r.resolvedAt)) : "") + "</p>";
+    return '<article class="card">' +
+      '<div class="meta"><span>' + esc(r.reason) + "</span><span>source: " + esc(r.source || "user") + "</span><span>" + esc(when(r.createdAt)) + "</span><span>status: " + esc(r.status) + "</span></div>" +
+      (r.details ? '<p class="comment-body">' + esc(r.details) + "</p>" : "") +
+      '<p class="meta">Target: ' + targetLink + (r.reporterUsername ? " - reported by @" + esc(r.reporterUsername) : " - anonymous") + "</p>" +
+      actions +
+      "</article>";
+  }).join("");
+  list.querySelectorAll("form.mod-resolve").forEach((form) => {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const resolution = form.querySelector('[data-role="resolution"]').value;
+      const note = form.querySelector('[data-role="note"]').value;
+      try {
+        await api("/api/v1/moderation/reports/" + encodeURIComponent(form.dataset.report) + "/resolve", { method: "POST", body: { resolution: resolution, note: note } });
+        toast("Report resolved.", "success");
+        location.hash = "#/mod/" + encodeURIComponent(slug) + "/open";
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  });
+  focusMain();
+}
+
 // Phase 28: platform admin console. Tabs over the Phase 13 admin API:
 // stats, user administration, runtime settings, email journal, audit log.
 async function viewAdmin(tab) {
@@ -789,6 +902,7 @@ async function route() {
     else if (parts[0] === "search") await viewSearch(query.get("q") || "");
     else if (parts[0] === "trust") await viewTrust();
     else if (parts[0] === "admin") await viewAdmin(parts[1] ? decodeURIComponent(parts[1]) : "stats");
+    else if (parts[0] === "mod" && parts[1]) await viewModeration(decodeURIComponent(parts[1]), parts[2] ? decodeURIComponent(parts[2]) : "open");
     else if (parts[0] === "draft" && parts[1]) await viewDraft(decodeURIComponent(parts[1]));
     else if (parts[0] === "u" && parts[1]) await viewProfile(decodeURIComponent(parts[1]));
     else await viewFeed();
