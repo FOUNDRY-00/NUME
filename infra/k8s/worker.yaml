@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nume-worker
+  namespace: nume
+  labels: &l
+    app.kubernetes.io/name: nume-worker
+    app.kubernetes.io/part-of: nume
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nume-worker
+  template:
+    metadata:
+      labels: *l
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/foundry-00/nume/worker:latest   # pin to a release tag in practice
+          envFrom:
+            - secretRef:
+                name: nume-secrets
+          env:
+            - name: NODE_ENV
+              value: production
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi

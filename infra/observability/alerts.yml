@@ -1,0 +1,72 @@
+# NUME alert rules. Route these through Alertmanager or the ops alerting
+# checklist in docs/ops/alerting.md. Metric names for the application follow
+# the Prometheus metrics module in packages/core; adjust labels if renamed.
+groups:
+  - name: nume-availability
+    rules:
+      - alert: NumeServerDown
+        expr: up{job="nume-server"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NUME server is not scrapeable"
+          runbook: docs/runbooks/incident-response.md
+
+      - alert: NumeReadyFailing
+        expr: probe_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Readiness probe failing (DB migrations/pool issue?)"
+
+  - name: nume-saturation
+    rules:
+      - alert: NumeHighErrorRate
+        expr: sum(rate(nume_http_requests_total{status=~"5.."}[5m])) / sum(rate(nume_http_requests_total[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "5xx ratio above 5% for 10 minutes"
+
+      - alert: NumeOutboxBacklog
+        expr: nume_outbox_pending > 1000
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox backlog above 1000; worker may be stalled"
+
+      - alert: NumeOutboxStalled
+        expr: deriv(nume_outbox_pending[15m]) >= 0 and nume_outbox_pending > 100
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Outbox backlog not draining"
+
+      - alert: NumePgHighConnections
+        expr: pg_stat_activity_count > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Postgres connection count high; check pool sizing"
+
+      - alert: NumeHostDiskFilling
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.15
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Root filesystem below 15% free; media volume next"
+
+      - alert: NumeCertExpiringSoon
+        expr: probe_ssl_earliest_cert_expiry - time() < 14 * 24 * 3600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS certificate expiring in under 14 days (Caddy should renew)"
