@@ -5,6 +5,7 @@ const app = document.getElementById("main");
 const toasts = document.getElementById("toasts");
 const navAuth = document.getElementById("nav-auth");
 let user = null;
+let serverStatus = { ok: true, dbConfigured: true, mode: "full", version: "" };
 
 function esc(value) {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -52,7 +53,7 @@ function when(dateValue) {
 function renderNav() {
   if (user) {
     navAuth.innerHTML =
-      "<span class=\"meta\">@" + esc(user.username) + "</span>" +
+      '<a class="btn btn-ghost" href="#/settings">@' + esc(user.username) + "</a>" +
       '<button class="btn btn-ghost" id="logout-btn">Log out</button>';
     document.getElementById("logout-btn").addEventListener("click", async () => {
       await api("/api/v1/auth/logout", { method: "POST" });
@@ -68,17 +69,51 @@ function renderNav() {
   }
 }
 
+function noDbBanner() {
+  if (serverStatus.dbConfigured !== false) return "";
+  return (
+    '<div class="card notice-card" role="status">' +
+      "<h2>Database not configured</h2>" +
+      "<p>The server is running in read-only <code>no-db</code> mode. Configure <code>DATABASE_URL</code> and restart to enable feeds, accounts, communities, and persistence.</p>" +
+    "</div>"
+  );
+}
+
 function focusMain() {
   const heading = app.querySelector("h1");
   if (heading) { heading.setAttribute("tabindex", "-1"); heading.focus(); }
   else app.focus();
 }
 
-async function viewFeed() {
-  app.innerHTML = '<h1>Latest</h1><div id="feed-list" aria-busy="true"><p class="empty">Loading\u2026</p></div>';
+async function viewFeed(feedName, communitySlug) {
+  const feed = feedName || "latest";
+  const heading = communitySlug ? "c/" + esc(communitySlug) : feed.charAt(0).toUpperCase() + feed.slice(1);
+  const feedTabs = communitySlug
+    ? '<div class="meta"><a href="#/">All feeds</a> <a href="#/mod/' + esc(communitySlug) + '/open">Moderation queue</a></div>'
+    : '<div class="meta" id="feed-tabs">' +
+        ["latest", "popular", "trending", "recommended"]
+          .concat(user ? ["following"] : [])
+          .map((f) => '<button class="btn' + (f === feed ? " btn-primary" : "") + '" data-feed="' + f + '">' + f.charAt(0).toUpperCase() + f.slice(1) + "</button>")
+          .join(" ") +
+      "</div>";
+  app.innerHTML = noDbBanner() + "<h1>" + heading + "</h1>" + feedTabs + '<div id="feed-list" aria-busy="true"><p class="empty">Loading\u2026</p></div>';
+  app.querySelectorAll("[data-feed]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      location.hash = btn.dataset.feed === "latest" ? "#/" : "#/feed/" + btn.dataset.feed;
+    });
+  });
+  if (serverStatus.dbConfigured === false) {
+    const list = app.querySelector("#feed-list");
+    list.setAttribute("aria-busy", "false");
+    list.innerHTML = '<p class="empty">Feeds require a PostgreSQL database connection.</p>';
+    return;
+  }
   let data;
   try {
-    data = await api("/api/v1/feeds/latest?limit=25");
+    const url = communitySlug
+      ? "/api/v1/communities/" + encodeURIComponent(communitySlug) + "/posts?limit=25"
+      : "/api/v1/feeds/" + encodeURIComponent(feed) + "?limit=25";
+    data = await api(url);
   } catch (err) {
     app.querySelector("#feed-list").innerHTML = '<p class="empty">Could not load the feed.</p>';
     return;
@@ -96,7 +131,7 @@ async function viewFeed() {
       '<div class="meta">' +
         "<span class=\"score\">" + esc(p.score ?? 0) + " points</span>" +
         "<span>by @" + esc(p.author ?? p.authorId ?? "unknown") + "</span>" +
-        "<span>in " + esc(p.community ?? p.communitySlug ?? "") + "</span>" +
+        "<span>in " + esc(p.community ?? p.communitySlug ?? communitySlug ?? "") + "</span>" +
         "<span>" + esc(when(p.publishedAt || p.createdAt)) + "</span>" +
         "<span>" + esc(p.commentCount ?? 0) + " comments</span>" +
       "</div>" +
@@ -105,7 +140,43 @@ async function viewFeed() {
 }
 
 async function viewCommunities() {
-  app.innerHTML = '<h1>Communities</h1><div id="community-list" aria-busy="true"><p class="empty">Loading\u2026</p></div>';
+  const createBox = user
+    ? '<details class="card"><summary><strong>Create a community</strong></summary>' +
+        '<form id="create-community-form" class="stack" style="margin-top:12px">' +
+          '<label for="c-slug">Slug (lowercase letters, numbers, hyphens)<input id="c-slug" required pattern="[a-z0-9-]{3,32}" placeholder="engineering" /></label>' +
+          '<label for="c-name">Name<input id="c-name" required maxlength="80" placeholder="Engineering" /></label>' +
+          '<label for="c-desc">Description<textarea id="c-desc" maxlength="500"></textarea></label>' +
+          '<button class="btn btn-primary" type="submit">Create community</button>' +
+        "</form></details>"
+    : "";
+  app.innerHTML = noDbBanner() + "<h1>Communities</h1>" + createBox + '<div id="community-list" aria-busy="true"><p class="empty">Loading\u2026</p></div>';
+  const createForm = app.querySelector("#create-community-form");
+  if (createForm) {
+    createForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const slug = document.getElementById("c-slug").value.trim().toLowerCase();
+        await api("/api/v1/communities", {
+          method: "POST",
+          body: {
+            slug,
+            name: document.getElementById("c-name").value.trim(),
+            description: document.getElementById("c-desc").value.trim(),
+          },
+        });
+        toast("Community created.", "success");
+        location.hash = "#/c/" + encodeURIComponent(slug);
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  }
+  if (serverStatus.dbConfigured === false) {
+    const list = app.querySelector("#community-list");
+    list.setAttribute("aria-busy", "false");
+    list.innerHTML = '<p class="empty">Communities require a PostgreSQL database connection.</p>';
+    return;
+  }
   let data;
   try {
     data = await api("/api/v1/communities?limit=50");
@@ -749,7 +820,7 @@ async function viewAdmin(tab) {
     focusMain();
     return;
   }
-  const tabs = ["stats", "users", "settings", "emails", "audit"];
+  const tabs = ["stats", "users", "settings", "emails", "suppressions", "audit"];
   const tabHtml = tabs.map((t) =>
       "<button class=\"btn" + (t === tab ? " btn-primary" : "") + "\" data-admin-tab=\"" + t + "\">" + t.charAt(0).toUpperCase() + t.slice(1) + "</button>"
   ).join(" ");
@@ -871,6 +942,44 @@ async function viewAdmin(tab) {
         rows.map((e) =>
           "<tr><td>" + esc(e.recipient) + "</td><td>" + esc(e.subject) + "</td><td>" + esc(e.status) + "</td><td>" + esc(e.transport || "-") + "</td><td>" + esc(e.error || "-") + "</td><td>" + esc(when(e.createdAt)) + "</td></tr>"
         ).join("") + "</tbody></table>";
+  } else if (tab === "suppressions") {
+    const data = await api("/api/v1/admin/email-suppressions?limit=50");
+    const rows = data.suppressions || [];
+    panel.innerHTML =
+      '<form id="admin-suppress-form" class="stack">' +
+        '<label for="sup-email">Suppress email address<input id="sup-email" type="email" required placeholder="bounce@example.com" /></label>' +
+        '<label for="sup-reason">Reason<input id="sup-reason" maxlength="200" placeholder="manual bounce block" /></label>' +
+        '<button class="btn btn-primary" type="submit">Add suppression</button>' +
+      "</form>" +
+      (rows.length === 0
+        ? '<p class="empty">No suppressed email addresses.</p>'
+        : '<table class="trust-table"><thead><tr><th scope="col">Email</th><th scope="col">Reason</th><th scope="col">Source</th><th scope="col">When</th><th scope="col">Actions</th></tr></thead><tbody>' +
+          rows.map((s) =>
+            "<tr><td>" + esc(s.email) + "</td><td>" + esc(s.reason) + "</td><td>" + esc(s.source) + "</td><td>" + esc(when(s.createdAt)) + '</td><td><button class="btn" data-unsup="' + esc(s.email) + '">Remove</button></td></tr>'
+          ).join("") + "</tbody></table>");
+    app.querySelector("#admin-suppress-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/v1/admin/email-suppressions", {
+          method: "POST",
+          body: {
+            email: document.getElementById("sup-email").value.trim(),
+            reason: document.getElementById("sup-reason").value.trim() || "manual",
+          },
+        });
+        toast("Address suppressed.", "success");
+        route();
+      } catch (err) { toast(err.message, "error"); }
+    });
+    panel.querySelectorAll("[data-unsup]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api("/api/v1/admin/email-suppressions?email=" + encodeURIComponent(btn.dataset.unsup), { method: "DELETE" });
+          toast("Suppression removed.", "success");
+          route();
+        } catch (err) { toast(err.message, "error"); }
+      });
+    });
   } else if (tab === "audit") {
     const data = await api("/api/v1/admin/audit?limit=25");
     const rows = data.events || [];
@@ -884,6 +993,131 @@ async function viewAdmin(tab) {
   focusMain();
 }
 
+async function viewSettings() {
+  if (!user) { app.innerHTML = '<h1>Account settings</h1><p class="empty"><a href="#/login">Log in</a> to manage your account.</p>'; focusMain(); return; }
+  app.innerHTML = '<h1>Account settings</h1><p class="empty">Loading\u2026</p>';
+  let keysData = { keys: [] };
+  try { keysData = await api("/api/v1/me/api-keys"); } catch { /* optional */ }
+  const keys = keysData.keys || [];
+  app.innerHTML =
+    "<h1>Account settings (@" + esc(user.username) + ")</h1>" +
+    '<section class="card"><h2>Profile</h2>' +
+      '<form id="profile-form" class="stack">' +
+        '<label for="prof-name">Display name<input id="prof-name" maxlength="80" value="' + esc(user.displayName || "") + '" /></label>' +
+        '<label for="prof-bio">Bio<textarea id="prof-bio" maxlength="500">' + esc(user.bio || "") + "</textarea></label>" +
+        '<button class="btn btn-primary" type="submit">Save profile</button>' +
+      "</form>" +
+    "</section>" +
+    '<section class="card"><h2>Two-factor authentication (TOTP)</h2>' +
+      '<p class="meta">Status: ' + (user.mfaEnabled ? "Enabled" : "Disabled") + "</p>" +
+      '<div id="mfa-controls"></div>' +
+    "</section>" +
+    '<section class="card"><h2>Developer API keys</h2>' +
+      '<form id="apikey-form" class="stack">' +
+        '<label for="apikey-name">Key label<input id="apikey-name" required maxlength="60" placeholder="cli-client" /></label>' +
+        '<button class="btn btn-primary" type="submit">Create API key</button>' +
+      "</form>" +
+      '<div id="apikey-created"></div>' +
+      (keys.length === 0 ? '<p class="empty">No API keys created.</p>' :
+        '<table class="trust-table"><thead><tr><th scope="col">Name</th><th scope="col">Tier</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody>' +
+        keys.map((k) =>
+          "<tr><td>" + esc(k.name) + "</td><td>" + esc(k.tier) + "</td><td>" + esc(k.status) + "</td><td>" +
+          (k.status === "active" ? '<button class="btn" data-revoke-key="' + esc(k.id) + '">Revoke</button>' : "-") + "</td></tr>"
+        ).join("") + "</tbody></table>") +
+    "</section>" +
+    '<section class="card"><h2>Data export</h2><button class="btn" id="export-btn">Download my JSON export</button></section>';
+
+  app.querySelector("#profile-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await api("/api/v1/me", {
+        method: "PATCH",
+        body: {
+          displayName: document.getElementById("prof-name").value,
+          bio: document.getElementById("prof-bio").value,
+        },
+      });
+      user = await api("/api/v1/me");
+      toast("Profile updated.", "success");
+    } catch (err) { toast(err.message, "error"); }
+  });
+
+  const mfaBox = app.querySelector("#mfa-controls");
+  if (user.mfaEnabled) {
+    mfaBox.innerHTML =
+      '<form id="mfa-disable-form" class="stack">' +
+        '<label for="mfa-pass">Current password<input id="mfa-pass" type="password" required /></label>' +
+        '<button class="btn btn-danger" type="submit">Disable MFA</button>' +
+      "</form>";
+    mfaBox.querySelector("#mfa-disable-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/v1/me/mfa/disable", { method: "POST", body: { password: document.getElementById("mfa-pass").value } });
+        user.mfaEnabled = false;
+        toast("MFA disabled.", "success");
+        route();
+      } catch (err) { toast(err.message, "error"); }
+    });
+  } else {
+    mfaBox.innerHTML = '<button class="btn" id="mfa-setup-btn">Set up authenticator app</button><div id="mfa-setup-area"></div>';
+    mfaBox.querySelector("#mfa-setup-btn").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/v1/me/mfa/enable", { method: "POST" });
+        const area = mfaBox.querySelector("#mfa-setup-area");
+        area.innerHTML =
+          "<p>Add this secret to your authenticator app: <code>" + esc(res.secret) + "</code></p>" +
+          '<form id="mfa-activate-form" class="stack">' +
+            '<label for="mfa-code">6-digit verification code<input id="mfa-code" inputmode="numeric" required /></label>' +
+            '<button class="btn btn-primary" type="submit">Activate MFA</button>' +
+          "</form>";
+        area.querySelector("#mfa-activate-form").addEventListener("submit", async (event) => {
+          event.preventDefault();
+          try {
+            await api("/api/v1/me/mfa/activate", { method: "POST", body: { code: document.getElementById("mfa-code").value.trim() } });
+            user.mfaEnabled = true;
+            toast("MFA activated.", "success");
+            route();
+          } catch (err) { toast(err.message, "error"); }
+        });
+      } catch (err) { toast(err.message, "error"); }
+    });
+  }
+
+  app.querySelector("#apikey-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const created = await api("/api/v1/me/api-keys", { method: "POST", body: { name: document.getElementById("apikey-name").value.trim() } });
+      app.querySelector("#apikey-created").innerHTML = '<p class="card">Copy this key now (shown once): <code>' + esc(created.key) + "</code></p>";
+      toast("API key created.", "success");
+    } catch (err) { toast(err.message, "error"); }
+  });
+
+  app.querySelectorAll("[data-revoke-key]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api("/api/v1/me/api-keys/" + encodeURIComponent(btn.dataset.revokeKey), { method: "DELETE" });
+        toast("API key revoked.", "success");
+        route();
+      } catch (err) { toast(err.message, "error"); }
+    });
+  });
+
+  app.querySelector("#export-btn").addEventListener("click", async () => {
+    try {
+      const data = await api("/api/v1/me/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "nume-export-" + user.username + ".json";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) { toast(err.message, "error"); }
+  });
+
+  focusMain();
+}
+
 async function route() {
   const hash = location.hash || "#/";
   const qIndex = hash.indexOf("?");
@@ -891,13 +1125,16 @@ async function route() {
   const query = new URLSearchParams(qIndex === -1 ? "" : hash.slice(qIndex + 1));
   const parts = path.replace(/^#\/?/, "").split("/");
   try {
-    if (parts[0] === "" || parts[0] === undefined) await viewFeed();
+    if (parts[0] === "" || parts[0] === undefined) await viewFeed("latest");
+    else if (parts[0] === "feed" && parts[1]) await viewFeed(decodeURIComponent(parts[1]));
     else if (parts[0] === "communities") await viewCommunities();
-    else if (parts[0] === "c") await viewFeed();
+    else if (parts[0] === "c" && parts[1]) await viewFeed("latest", decodeURIComponent(parts[1]));
+    else if (parts[0] === "c") await viewFeed("latest");
     else if (parts[0] === "post" && parts[1]) await viewPost(decodeURIComponent(parts[1]));
     else if (parts[0] === "submit") await viewSubmit();
     else if (parts[0] === "login") viewLogin();
     else if (parts[0] === "register") viewRegister();
+    else if (parts[0] === "settings") await viewSettings();
     else if (parts[0] === "notifications") await viewNotifications();
     else if (parts[0] === "search") await viewSearch(query.get("q") || "");
     else if (parts[0] === "trust") await viewTrust();
@@ -905,7 +1142,7 @@ async function route() {
     else if (parts[0] === "mod" && parts[1]) await viewModeration(decodeURIComponent(parts[1]), parts[2] ? decodeURIComponent(parts[2]) : "open");
     else if (parts[0] === "draft" && parts[1]) await viewDraft(decodeURIComponent(parts[1]));
     else if (parts[0] === "u" && parts[1]) await viewProfile(decodeURIComponent(parts[1]));
-    else await viewFeed();
+    else await viewFeed("latest");
   } catch (err) {
     toast(err.message || "Something went wrong.", "error");
   }
@@ -913,8 +1150,17 @@ async function route() {
 
 async function boot() {
   try {
-    user = await api("/api/v1/me");
+    serverStatus = await api("/api/v1/status");
   } catch {
+    serverStatus = { ok: true, dbConfigured: true, mode: "full", version: "" };
+  }
+  if (serverStatus.dbConfigured !== false) {
+    try {
+      user = await api("/api/v1/me");
+    } catch {
+      user = null;
+    }
+  } else {
     user = null;
   }
   if (user && !user.username) user = null;

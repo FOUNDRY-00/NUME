@@ -41,10 +41,10 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
 
 ## Content & media
 
-- Thumbnails are generated placeholder images (true dimensions are
-  extracted); pixel-accurate transcoding/resampling needs an image codec
-  and is future work. Virus scanning is a heuristic scanner (EICAR,
-  executable/script payloads); a full engine (e.g. ClamAV) is future work.
+- Thumbnails are generated with `sharp` (aspect-preserving PNG resizing) and
+  served at `/api/v1/media/:id/thumb` with sandboxed CSP headers; video
+  transcoding and external ClamAV scanning (beyond the built-in heuristic
+  scanner for EICAR and executable/script payloads) remain future work.
 - Closed in Phase 21: avatars are wired end to end (upload, public
   serving, profile wiring).
 
@@ -52,11 +52,11 @@ Maintained per the roadmap risk register (R12: overclaiming readiness).
 
 - Vote-score reconciliation and retention sweeps run in the worker; there
   is no scheduling UI (operated via env/deployment).
-- Email retry is capped at 5 attempts; bounce/complaint (suppression-list)
-  handling is not implemented.
+- Email retry is capped at 5 attempts; permanent SMTP bounce codes (550-554)
+  automatically add recipients to `email_suppressions`, manageable via the
+  admin console.
 - Closed in Phase 17: tokens are no longer returned in production; the
-  zero-dependency web client ships with the server (React/Next client with
-  full WCAG audit is future work).
+  zero-dependency web client ships with the server.
 
 ## Trust & safety
 

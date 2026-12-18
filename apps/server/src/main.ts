@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * NUME server entry point.
  * Phase 3: identity module registered; migrations run at startup.
@@ -17,12 +18,14 @@ import {
   createSecretVault,
   createSharedRateLimiter,
   runMigrations,
+  rateLimitedError,
+  forbiddenError,
   type DbPool,
   type Logger,
   type Metrics,
 } from "@nume/core";
 import { loadConfig, type ServerConfig } from "./shared/config.js";
-import { buildHealthResponse } from "./health.js";
+import { buildHealthResponse, SERVER_VERSION } from "./health.js";
 import { createIdentityService } from "./modules/identity/public-api.js";
 import { identityRoutes } from "./modules/identity/routes.js";
 import { createCommunitiesService } from "./modules/communities/public-api.js";
@@ -81,7 +84,13 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     ? createResilientPool(createReadRoutingPool({ primary: primaryPool, replica: replicaPool }), dbBreaker)
     : null;
 
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, connectionTimeout: 30000, keepAliveTimeout: 72000 });
+  const app = Fastify({
+    logger: false,
+    trustProxy: config.trustProxy,
+    bodyLimit: 1024 * 1024,
+    connectionTimeout: 30000,
+    keepAliveTimeout: 72000,
+  });
 
   app.addHook("onRequest", async (request) => {
     (request as unknown as { _numeStart: bigint })._numeStart = process.hrtime.bigint();
@@ -98,14 +107,61 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
     metrics.httpRequestsTotal.inc({ method: request.method, route, status: String(reply.statusCode) });
   });
 
-  // Phase 15: baseline security headers on every response.
+  // Phase 15+: baseline security headers and CSP on every response.
   app.addHook("onSend", async (_request, reply) => {
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("X-Frame-Options", "DENY");
     reply.header("Referrer-Policy", "no-referrer");
     reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    if (!reply.hasHeader("Content-Security-Policy")) {
+      reply.header(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      );
+    }
     if (config.nodeEnv === "production") {
       reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+  });
+
+  // Production CSRF protection: reject cross-site cookie-authenticated mutations.
+  let publicHost = "";
+  try {
+    publicHost = new URL(config.publicBaseUrl).host.toLowerCase();
+  } catch {
+    publicHost = "";
+  }
+  app.addHook("onRequest", async (request) => {
+    const method = request.method.toUpperCase();
+    if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
+    const authHeader = request.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) return;
+    const cookieHeader = request.headers.cookie ?? "";
+    if (!cookieHeader.includes("nume_session=")) return;
+    const path = (request.url.split("?")[0] ?? "");
+    if (path.startsWith("/api/v1/federation/") || path.endsWith("/inbox") || path === "/api/v1/oauth/token") return;
+
+    const fetchSite = request.headers["sec-fetch-site"];
+    if (fetchSite === "cross-site") {
+      throw forbiddenError("Cross-origin request rejected");
+    }
+    const rawOrigin = request.headers.origin ?? request.headers.referer;
+    if (typeof rawOrigin === "string" && rawOrigin.length > 0) {
+      let originHost = "";
+      try {
+        originHost = new URL(rawOrigin).host.toLowerCase();
+      } catch {
+        throw forbiddenError("Invalid request origin");
+      }
+      const forwardedHost = Array.isArray(request.headers["x-forwarded-host"])
+        ? request.headers["x-forwarded-host"][0]
+        : request.headers["x-forwarded-host"];
+      const reqHost = (forwardedHost ?? request.headers.host ?? "").split(",")[0]?.trim().toLowerCase() ?? "";
+      const allowed = new Set([reqHost, publicHost].filter(Boolean));
+      if (!allowed.has(originHost)) {
+        throw forbiddenError("Cross-origin request rejected");
+      }
     }
   });
 
@@ -127,6 +183,13 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   });
 
   app.get("/healthz", async () => buildHealthResponse(Date.now(), startedAtMs));
+
+  app.get("/api/v1/status", async () => ({
+    ok: true,
+    version: SERVER_VERSION,
+    dbConfigured: Boolean(pool),
+    mode: pool ? "full" : "no-db",
+  }));
 
   app.get("/readyz", async (_request, reply) => {
     if (!pool) {
@@ -153,8 +216,21 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
 
   if (pool) {
     app.addHook("onReady", async () => {
-      const applied = await runMigrations(pool, allMigrations);
-      if (applied.length > 0) logger.info("migrations applied", { count: applied.length });
+      let lastErr: unknown;
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        try {
+          const applied = await runMigrations(pool, allMigrations);
+          if (applied.length > 0) logger.info("migrations applied", { count: applied.length });
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < 5) {
+            logger.warn("migration attempt failed, retrying", { attempt, err: String(err) });
+            await new Promise((r) => setTimeout(r, attempt * 1000));
+          }
+        }
+      }
+      throw lastErr;
     });
     const apps = createOauthService(pool);
 
@@ -257,7 +333,7 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   // API routes always win).
   void app.register(webRoutes, { root: defaultWebRoot() });
 
-  app.setErrorHandler((err, request, reply) => {
+  app.setErrorHandler((err: any, request, reply) => {
     if (err instanceof AppError) {
       void reply.status(err.httpStatus).send({
         error: { code: err.code, message: err.message, details: err.details, requestId: request.id },

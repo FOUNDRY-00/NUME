@@ -6,6 +6,7 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import sharp from 'sharp';
 import {
   encodePngThumbnail,
   imageDimensions,
@@ -18,6 +19,22 @@ import {
 
 export interface MediaHandlerOptions {
   mediaRoot: string;
+}
+
+async function generateThumbnail(
+  bytes: Buffer,
+  targetWidth: number,
+  targetHeight: number,
+): Promise<Buffer> {
+  try {
+    return await sharp(bytes)
+      .rotate()
+      .resize(targetWidth, targetHeight, { fit: 'inside', withoutEnlargement: true })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+  } catch {
+    return encodePngThumbnail(targetWidth, targetHeight);
+  }
 }
 
 export function createMediaHandlers(pool: DbPool, options: MediaHandlerOptions): Record<string, OutboxHandler> {
@@ -39,14 +56,22 @@ export function createMediaHandlers(pool: DbPool, options: MediaHandlerOptions):
         return;
       }
       const scan = scanMediaBytes(bytes);
-      const dims = row.kind === 'image' ? imageDimensions(bytes) : null;
+      let dims = row.kind === 'image' ? imageDimensions(bytes) : null;
+      if (row.kind === 'image' && !dims && scan.status === 'clean') {
+        try {
+          const meta = await sharp(bytes).metadata();
+          if (meta.width && meta.height) dims = { width: meta.width, height: meta.height };
+        } catch {
+          // keep null if undecodable
+        }
+      }
       await pool.query(
         'UPDATE media_files SET scan_status = $2, scan_detail = $3::jsonb, width = $4, height = $5 WHERE id = $1',
         [row.id, scan.status, JSON.stringify({ ...scan.detail, dimensions: dims }), dims ? dims.width : null, dims ? dims.height : null],
       );
       if (row.kind === 'image' && scan.status === 'clean' && dims) {
         const plan = planThumbSize(dims.width, dims.height);
-        const thumb = encodePngThumbnail(plan.width, plan.height);
+        const thumb = await generateThumbnail(bytes, plan.width, plan.height);
         const thumbRel = row.storage_path + '.thumb.png';
         const abs = join(mediaRoot, thumbRel);
         await mkdir(dirname(abs), { recursive: true });

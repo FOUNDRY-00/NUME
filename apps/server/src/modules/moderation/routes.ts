@@ -35,7 +35,7 @@ export async function moderationRoutes(app: FastifyInstance, opts: ModerationRou
     if (!token) throw unauthenticatedError();
     const session = await identity.validateSession(token);
     if (!session) throw unauthenticatedError("Session invalid or expired");
-    return session;
+    return { session };
   }
 
   app.post("/api/v1/reports", async (request) => {

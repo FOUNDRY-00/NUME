@@ -48,6 +48,34 @@ interface DeliverInput {
   payload: Record<string, unknown>;
 }
 
+export function isPermanentBounceError(err: unknown): boolean {
+  const msg = String(err ?? '');
+  return /\b55[0-4]\b/.test(msg) || /user unknown|mailbox unavailable|no such user|permanent failure/i.test(msg);
+}
+
+async function isRecipientSuppressed(pool: DbPool, email: string): Promise<boolean> {
+  try {
+    const res = await pool.query<{ email: string }>(
+      "SELECT email::text AS email FROM email_suppressions WHERE email = $1 LIMIT 1",
+      [email],
+    );
+    return res.rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function suppressRecipient(pool: DbPool, email: string, reason: string, source: string): Promise<void> {
+  try {
+    await pool.query(
+      "INSERT INTO email_suppressions (email, reason, source) VALUES ($1, $2, $3) ON CONFLICT (email) DO NOTHING",
+      [email, reason.slice(0, 500), source],
+    );
+  } catch {
+    // non-fatal if table not yet migrated in isolated unit stubs
+  }
+}
+
 async function queueAndSend(pool: DbPool, transport: MailTransport, input: DeliverInput): Promise<string> {
   const ins = await pool.query<{ id: string }>(
     "INSERT INTO email_messages (recipient, subject, template, payload, status) VALUES ($1, $2, $3, $4, 'queued') RETURNING id",
@@ -55,10 +83,22 @@ async function queueAndSend(pool: DbPool, transport: MailTransport, input: Deliv
   );
   const row = ins.rows[0];
   if (!row) throw new Error("email_messages insert failed");
+  if (await isRecipientSuppressed(pool, input.recipient)) {
+    await pool.query(
+      "UPDATE email_messages SET status = 'failed', transport = $2, error = 'recipient_suppressed' WHERE id = $1",
+      [row.id, transport.name],
+    );
+    return row.id;
+  }
   try {
     await transport.send({ to: input.recipient, subject: input.message.subject, text: input.message.text, html: input.message.html });
     await pool.query("UPDATE email_messages SET status = 'sent', transport = $2, sent_at = now() WHERE id = $1", [row.id, transport.name]);
   } catch (err) {
+    if (isPermanentBounceError(err)) {
+      await suppressRecipient(pool, input.recipient, String(err), 'smtp');
+      await pool.query("UPDATE email_messages SET status = 'failed', transport = $2, error = $3 WHERE id = $1", [row.id, transport.name, String(err)]);
+      return row.id;
+    }
     // Phase 16: exponential backoff. Keep the message queued for the
     // rescuer until MAX_ATTEMPTS is exhausted, then fail it terminally.
     const bumped = await pool.query<{ attempts: number }>(
@@ -179,3 +219,5 @@ export function createEmailRescuer(
     },
   };
 }
+
+export type EmailRescuer = ReturnType<typeof createEmailRescuer>;

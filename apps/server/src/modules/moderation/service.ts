@@ -322,7 +322,6 @@ export function createModerationService(pool: DbPool, options: ModerationService
       input: { decision: unknown; note?: unknown },
     ) {
       const decision = parseAppealDecision(input.decision);
-      const note = validateDetails(input.note);
       const res = await pool.query<{ id: string; action_id: string; status: string; community_id: string; action_name: string; target_type: string; target_id: string }>(
         "SELECT ap.id, ap.action_id, ap.status, a.community_id, a.action AS action_name, a.target_type, a.target_id " +
           "FROM moderation_appeals ap JOIN moderation_actions a ON a.id = ap.action_id WHERE ap.id = $1",

@@ -13,6 +13,7 @@ export interface ServerConfig {
   publicBaseUrl: string;
   databaseReplicaUrl: string | null;
   dbBreakerThreshold: number;
+  trustProxy: boolean;
 }
 
 export class ConfigError extends Error {
@@ -37,13 +38,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   }
   const portRaw = env['PORT'] ?? '3000';
   const port = Number.parseInt(portRaw, 10);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new ConfigError("Invalid PORT: " + portRaw);
   }
   const appSecret = env['APP_SECRET'] ?? null;
-  if (nodeEnvRaw === 'production' && !appSecret) {
-    throw new ConfigError("APP_SECRET is required in production");
+  if (nodeEnvRaw === 'production') {
+    if (!appSecret || appSecret === "dev-only-insecure-secret" || appSecret.length < 32) {
+      throw new ConfigError("APP_SECRET must be at least 32 characters in production");
+    }
   }
+  const trustProxyRaw = env['TRUST_PROXY'];
+  const trustProxy = trustProxyRaw !== undefined ? trustProxyRaw === 'true' : nodeEnvRaw === 'production';
   return {
     nodeEnv: nodeEnvRaw,
     port,
@@ -54,5 +59,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     publicBaseUrl: env["PUBLIC_BASE_URL"] ?? "http://localhost:3000",
     databaseReplicaUrl: env["DATABASE_REPLICA_URL"] ?? null,
     dbBreakerThreshold: Math.max(1, Number.parseInt(env["DB_BREAKER_THRESHOLD"] ?? "10", 10) || 10),
+    trustProxy,
   };
 }

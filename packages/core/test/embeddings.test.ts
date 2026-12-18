@@ -35,7 +35,11 @@ describe("hashing embeddings (Phase 19)", () => {
   });
 
   it("formats a pgvector literal", () => {
-    expect(toPgVector([0.1, -0.2])).toBe("[0.100000,-0.200000]");
+    const sample = new Array<number>(EMBEDDING_DIM).fill(0);
+    sample[0] = 0.1;
+    sample[1] = -0.2;
+    const literal = toPgVector(sample);
+    expect(literal.startsWith("[0.100000,-0.200000,")).toBe(true);
     expect(() => toPgVector([1, 2])).toThrow();
   });
 

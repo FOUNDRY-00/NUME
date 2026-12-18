@@ -25,16 +25,17 @@ export function createOutboxEventListener(options: OutboxEventListenerOptions): 
 
   async function loop(): Promise<void> {
     while (!stopping) {
-      let client: Awaited<ReturnType<Pool['connect']>> | null = null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let client: any = null;
       try {
         pool = pool ?? new Pool({ connectionString: options.databaseUrl, max: 1 });
         client = await pool.connect();
         await client.query('LISTEN ' + channel);
-        client.on('notification', (msg) => {
+        client.on('notification', (msg: { payload?: string }) => {
           if (msg.payload) options.onEvent(msg.payload);
         });
         await new Promise<void>((resolve) => {
-          client!.on('error', () => resolve());
+          client?.on('error', () => resolve());
         });
       } catch (err) {
         options.onError?.(err as Error);
@@ -45,7 +46,7 @@ export function createOutboxEventListener(options: OutboxEventListenerOptions): 
           // connection already gone
         }
       }
-      if (!stopping) await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!stopping) await new Promise<void>((resolve) => setTimeout(resolve, 1000));
     }
   }
 

@@ -26,7 +26,7 @@ export function tokenizeText(text: string): string[] {
   return String(text)
     .toLowerCase()
     .split(/[^a-z0-9']+/)
-    .filter((t) => t.length >= 2 && t.length <= 32 && !STOPWORDS.has(t));
+    .filter((t) => t.length >= 2 && t.length <= 18 && !STOPWORDS.has(t));
 }
 
 function fnv1a(token: string, seed: number): number {
@@ -54,14 +54,22 @@ export function embedText(text: string): number[] {
       const h = fnv1a(token, 2166136261 + s * 0x9e3779b9);
       const idx = h % EMBEDDING_DIM;
       const sign = (h & 1) === 0 ? 1 : -1;
-      vec[idx] += sign * tf;
+      const cur = vec[idx];
+      if (cur !== undefined) {
+        vec[idx] = cur + sign * tf;
+      }
     }
   }
   let norm = 0;
   for (const v of vec) norm += v * v;
   norm = Math.sqrt(norm);
   if (norm > 0) {
-    for (let i = 0; i < vec.length; i++) vec[i] = vec[i] / norm;
+    for (let i = 0; i < vec.length; i++) {
+      const cur = vec[i];
+      if (cur !== undefined) {
+        vec[i] = cur / norm;
+      }
+    }
   }
   return vec;
 }
@@ -80,9 +88,11 @@ export function cosineSimilarity(a: number[], b: number[]): number {
   let na = 0;
   let nb = 0;
   for (let i = 0; i < n; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
+    const ai = a[i] ?? 0;
+    const bi = b[i] ?? 0;
+    dot += ai * bi;
+    na += ai * ai;
+    nb += bi * bi;
   }
   if (na === 0 || nb === 0) return 0;
   return dot / (Math.sqrt(na) * Math.sqrt(nb));

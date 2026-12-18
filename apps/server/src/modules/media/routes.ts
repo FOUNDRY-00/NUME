@@ -54,7 +54,23 @@ export async function mediaRoutes(app: FastifyInstance, opts: MediaRoutesOptions
     const id = String(params.id ?? "");
     if (!isValidMediaId(id)) throw validationError("Invalid media id");
     const file = await media.openForViewer(id, session.userId);
-    void reply.type(file.mime);
+    void reply
+      .type(file.mime)
+      .header("Content-Security-Policy", "default-src 'none'; sandbox")
+      .header("Cache-Control", "private, max-age=3600");
+    return file.bytes;
+  });
+
+  app.get("/api/v1/media/:id/thumb", async (request, reply) => {
+    const session = await requireAuth(request);
+    const params = request.params as { id?: string };
+    const id = String(params.id ?? "");
+    if (!isValidMediaId(id)) throw validationError("Invalid media id");
+    const file = await media.openThumbnailForViewer(id, session.userId);
+    void reply
+      .type(file.mime)
+      .header("Content-Security-Policy", "default-src 'none'; sandbox")
+      .header("Cache-Control", "private, max-age=3600");
     return file.bytes;
   });
 
@@ -84,7 +100,10 @@ export async function mediaRoutes(app: FastifyInstance, opts: MediaRoutesOptions
   app.get("/api/v1/users/:username/avatar", async (request, reply) => {
     const params = request.params as { username?: string };
     const avatar = await media.getAvatarByUsername(String(params.username ?? ""));
-    void reply.type(avatar.mime);
+    void reply
+      .type(avatar.mime)
+      .header("Content-Security-Policy", "default-src 'none'; sandbox")
+      .header("Cache-Control", "public, max-age=300");
     return avatar.bytes;
   });
 }

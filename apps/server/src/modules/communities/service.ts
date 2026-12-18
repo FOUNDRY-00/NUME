@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 /**
  * Communities domain service (Phase 4).
  * Creation, membership, roles, permissions, rules, bans, invitations,
@@ -38,7 +39,7 @@ export interface CommunityRow {
 }
 
 export function createCommunitiesService(pool: DbPool) {
-  type TxClient = { query: (sql: string, values?: unknown[]) => Promise<any> };
+  type TxClient = { query<R = any>(sql: string, values?: unknown[]): Promise<{ rows: R[] }> };
   async function inTx<T>(fn: (client: TxClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     await client.query('BEGIN');

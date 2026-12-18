@@ -2,7 +2,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { unauthenticatedError } from "@nume/core";
 import type { IdentityService } from "../identity/public-api.js";
-import type { VotingService, VoteTarget, VoteValue } from "./public-api.js";
+import type { VotingService, VoteValue } from "./public-api.js";
 
 function parseCookies(header?: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -19,6 +19,13 @@ function bearerToken(request: FastifyRequest): string | null {
   const header = request.headers.authorization;
   if (header && header.startsWith("Bearer ")) return header.slice(7);
   return null;
+}
+
+function parseVoteValue(v: unknown): number {
+  const n = Number(v);
+  if (n > 0) return 1;
+  if (n < 0) return -1;
+  return 0;
 }
 
 export interface VotingRoutesOptions {

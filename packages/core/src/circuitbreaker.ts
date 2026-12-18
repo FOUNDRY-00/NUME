@@ -30,7 +30,7 @@ export interface CircuitBreakerOptions {
 
 export function createCircuitBreaker(options: CircuitBreakerOptions = {}): CircuitBreaker {
   const threshold = Math.max(1, options.threshold ?? 10);
-  const resetTimeoutMs = Math.max(100, options.resetTimeoutMs ?? 30000);
+  const resetTimeoutMs = Math.max(1, options.resetTimeoutMs ?? 30000);
   let state: BreakerState = 'closed';
   let failures = 0;
   let openedAt = 0;

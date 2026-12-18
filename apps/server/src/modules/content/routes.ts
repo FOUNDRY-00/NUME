@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 58b1ab97023aa71e3f4824be1a485d1cd6eaea92)/** HTTP layer for the content and discussion modules (API v1). */
+/** HTTP layer for the content and discussion modules (API v1). */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { unauthenticatedError } from "@nume/core";
 import type { IdentityService } from "../identity/public-api.js";
@@ -26,6 +26,7 @@ export interface ContentRoutesOptions {
   content: ContentService;
   discussion: DiscussionService;
   identity: IdentityService;
+  secureCookies?: boolean;
 }
 
 export async function contentRoutes(app: FastifyInstance, opts: ContentRoutesOptions): Promise<void> {

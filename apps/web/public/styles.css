@@ -163,3 +163,5 @@ textarea { min-height: 110px; resize: vertical; }
 .lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); display: flex; align-items: center; justify-content: center; z-index: 100; cursor: zoom-out; }
 .lightbox img { max-width: 92vw; max-height: 92vh; }
 .mod-resolve { max-width: 420px; }
+.notice-card { border-left: 3px solid var(--accent); }
+code { background: var(--surface-2); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }

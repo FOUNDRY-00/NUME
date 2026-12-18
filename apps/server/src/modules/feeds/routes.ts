@@ -63,12 +63,12 @@ export async function feedsRoutes(app: FastifyInstance, opts: FeedsRoutesOptions
   });
 
   app.get("/api/v1/me/feed-prefs", async (request) => {
-    const { session } = await requireAuth(request);
+    const session = await requireAuth(request);
     return feeds.getPrefs(session.userId);
   });
 
   app.put("/api/v1/me/feed-prefs", async (request) => {
-    const { session } = await requireAuth(request);
+    const session = await requireAuth(request);
     const body = (request.body ?? {}) as { defaultSort?: string; hideNsfw?: boolean };
     const defaultSort = SORTS.includes(body.defaultSort as FeedSort) ? (body.defaultSort as FeedSort) : undefined;
     if (body.defaultSort !== undefined && !SORTS.includes(body.defaultSort as FeedSort)) {

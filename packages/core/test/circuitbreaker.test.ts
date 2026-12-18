@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BreakerOpenError, createCircuitBreaker, createResilientPool } from "../src/index.js";
 
 describe("circuit breaker (Phase 23)", () => {

@@ -13,7 +13,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@nume/core": "*"
+    "@nume/core": "*",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

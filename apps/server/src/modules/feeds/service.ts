@@ -5,7 +5,6 @@
  */
 import {
   forbiddenError,
-  notFoundError,
   unauthenticatedError,
   validationError,
   type DbPool,
@@ -62,7 +61,7 @@ export function createFeedsService(pool: DbPool) {
   }
 
   return {
-    async getRankParams,
+    getRankParams,
 
     async updateRankParams(name: string, params: RankParams): Promise<void> {
       await pool.query("UPDATE feed_configs SET params = $2, updated_at = now() WHERE name = $1", [name, params]);

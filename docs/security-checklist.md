@@ -18,29 +18,30 @@ at every phase gate and before release (roadmap Phase 16).
 - [x] Login throttling per identifier (10 failures / 15 min, DB-backed).
 - [x] Per-IP throttle on all `/api/v1/auth/*` endpoints, 240/min (`main.ts`).
 - [x] Developer API keys limited per tier (minute window + daily quota, journaled).
-- [ ] CAPTCHA/proof-of-work on registration floods (open-beta gate).
+- [x] Proof-of-work challenge option on registration (`GET /api/v1/auth/pow-status`, `pow-challenge`).
 
 ## Authorization
 
 - [x] Community authority centralized (`communities.canModerate`); modules never read membership tables directly.
 - [x] Platform staff separation (admin/staff roles) with admin action audit.
-- [x] Media downloads owner- or visibility-gated; type enforced by magic bytes, not client MIME.
+- [x] Media downloads owner- or visibility-gated; type enforced by magic bytes, not client MIME; served with `sandbox` CSP.
 
 ## Data protection
 
-- [x] All secrets from environment; no credentials in the repo.
+- [x] All secrets from environment; no credentials in the repo; `APP_SECRET` strength enforced in production.
 - [x] Self-hosted media and email; no third-party processors required.
 - [x] GDPR-style export and account deletion (Phase 3).
 - [x] Retention sweeps bound outbox, login attempts, sessions, tokens; audit log is append-only by design (ADR-007).
-- [ ] Encryption at rest / disk-level (deployment phase, Phase 16 of roadmap).
+- [ ] Encryption at rest / disk-level (operator infrastructure responsibility).
 
 ## Platform & transport
 
-- [x] Security headers on every response: nosniff, DENY framing, no-referrer, COOP; HSTS in production (`main.ts`).
-- [x] Connection/keep-alive timeouts; 1 MiB default body limit; tighter limits for media uploads by type.
-- [x] Dependency-minimal policy (zero runtime deps in `@nume/core`; CI `npm audit` gate).
+- [x] Security headers on every response: nosniff, DENY framing, no-referrer, COOP, CSP, Permissions-Policy; HSTS in production (`main.ts`).
+- [x] CSRF Origin / Referer / Sec-Fetch-Site verification on cookie-authenticated mutations (`main.ts`).
+- [x] Connection/keep-alive timeouts; 1 MiB default body limit; tighter limits for media uploads by type and `max_upload_mb`.
+- [x] Dependency-minimal policy (`npm audit` gate in CI).
 - [x] Parameterized SQL everywhere; no string-interpolated user input in queries.
-- [ ] TLS termination runbook (deployment phase).
+- [x] Caddy proxy config with TLS automation and private-range `/metrics` restriction (`infra/docker/Caddyfile`).
 
 ## Observability & response
 

@@ -306,6 +306,42 @@ export function createAdminService(pool: DbPool) {
         })),
       };
     },
+
+    async listEmailSuppressions(opts: { limit?: number; offset?: number }) {
+      const limit = clampLimit(opts.limit);
+      const offset = clampOffset(opts.offset);
+      const res = await pool.query<{ email: string; reason: string; source: string; created_at: Date }>(
+        'SELECT email::text AS email, reason, source, created_at FROM email_suppressions ORDER BY created_at DESC LIMIT $1 OFFSET $2',
+        [limit, offset],
+      );
+      return {
+        suppressions: res.rows.map((r) => ({
+          email: r.email,
+          reason: r.reason,
+          source: r.source,
+          createdAt: r.created_at,
+        })),
+      };
+    },
+
+    async addEmailSuppression(actorId: string, email: string, reason: string) {
+      const normalized = email.trim().toLowerCase();
+      if (!normalized || !normalized.includes('@')) throw validationError('Valid email is required');
+      await pool.query(
+        "INSERT INTO email_suppressions (email, reason, source) VALUES ($1, $2, 'admin') ON CONFLICT (email) DO UPDATE SET reason = EXCLUDED.reason, source = 'admin'",
+        [normalized, (reason || 'manual').slice(0, 500)],
+      );
+      await writeAudit(pool, { actorId, action: 'admin.email_suppression.added', entity: 'email', meta: { email: normalized } });
+      return { email: normalized, suppressed: true };
+    },
+
+    async removeEmailSuppression(actorId: string, email: string) {
+      const normalized = email.trim().toLowerCase();
+      if (!normalized) throw validationError('Email is required');
+      await pool.query('DELETE FROM email_suppressions WHERE email = $1', [normalized]);
+      await writeAudit(pool, { actorId, action: 'admin.email_suppression.removed', entity: 'email', meta: { email: normalized } });
+      return { email: normalized, suppressed: false };
+    },
   };
 }
 

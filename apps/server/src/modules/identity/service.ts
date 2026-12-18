@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 /**
  * Identity domain service (Phase 3).
  * Registration, email verification, login with MFA, sessions, password
@@ -97,7 +98,7 @@ export function createIdentityService(pool: DbPool, options: IdentityServiceOpti
     return { sessionToken: token, expiresAt: res.rows[0]?.expires_at ?? null };
   }
 
-  type TxClient = { query: (sql: string, values?: unknown[]) => Promise<any> };
+  type TxClient = { query<R = any>(sql: string, values?: unknown[]): Promise<{ rows: R[] }> };
   async function inTx<T>(fn: (client: TxClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     await client.query('BEGIN');

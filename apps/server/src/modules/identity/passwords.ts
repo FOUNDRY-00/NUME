@@ -31,7 +31,7 @@ export function validatePasswordStrength(
   if (password.length < 10) return "Password must be at least 10 characters";
   if (password.length > 128) return "Password must be at most 128 characters";
   const lower = password.toLowerCase();
-  if (lower === email.toLowerCase()) return "Password must not match your email";
-  if (lower === username.toLowerCase()) return "Password must not match your username";
+  if (email && lower.includes(email.toLowerCase())) return "Password must not contain your email";
+  if (username && lower.includes(username.toLowerCase())) return "Password must not contain your username";
   return null;
 }

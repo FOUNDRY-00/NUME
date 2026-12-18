@@ -69,16 +69,16 @@ export interface VerifyInput {
 
 /** Verify an inbound signed request against a known public key. */
 export function verifyHttpRequest(input: VerifyInput): { valid: boolean; reason?: string } {
-  const header = input.headers['signature'];
+  const lower: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input.headers)) {
+    if (typeof v === 'string') lower[k.toLowerCase()] = v;
+  }
+  const header = lower['signature'];
   if (!header) return { valid: false, reason: 'missing_signature' };
   const parsed = parseSignatureHeader(header);
   const signature = parsed['signature'];
   const algorithm = parsed['algorithm'] ?? 'rsa-sha256';
   if (!signature || algorithm !== 'rsa-sha256') return { valid: false, reason: 'unsupported_algorithm' };
-  const lower: Record<string, string> = {};
-  for (const [k, v] of Object.entries(input.headers)) {
-    if (typeof v === 'string') lower[k.toLowerCase()] = v;
-  }
   const headersList = (parsed['headers'] ?? 'date').split(' ').filter(Boolean);
   const lines: string[] = [];
   for (const h of headersList) {

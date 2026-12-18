@@ -8,8 +8,6 @@ import { signHybrid, WEBHOOK_HYBRID_HEADER } from './pqcrypto.js';
 import type { DbPool } from './db/pool.js';
 
 export const WEBHOOK_SIGNATURE_HEADER = 'X-NUME-Signature';
-/** Phase 25: hybrid (PQ-ready) signature header, set when a key is configured. */
-export const WEBHOOK_HYBRID_HEADER = 'X-NUME-Signature-v2';
 export const WEBHOOK_MAX_ATTEMPTS = 5;
 
 /** Stripe-style signature: "t=<unix>,v1=hmac_sha256(<t>.<body>)". */

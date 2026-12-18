@@ -1,4 +1,3 @@
-import type { DbPool } from './db/pool.js';
 
 export interface AuditEntry {
   actorId?: string | null;

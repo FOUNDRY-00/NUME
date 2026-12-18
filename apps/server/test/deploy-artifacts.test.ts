@@ -9,18 +9,19 @@ function read(p: string): string {
 }
 
 describe('Phase 26: deployment artifacts', () => {
-  it('worker image runs the compiled worker entrypoint', () => {
+  it('worker image runs the compiled worker entrypoint with healthcheck', () => {
     const df = read('infra/docker/worker.Dockerfile');
     expect(df).toContain('CMD ["node", "dist/main.js"]');
     expect(df).toContain('build -w @nume/worker');
     expect(df).toContain('packages/core/dist');
+    expect(df).toContain('HEALTHCHECK');
   });
 
   it('server image has a healthcheck and ships the web client', () => {
     const df = read('infra/docker/server.Dockerfile');
     expect(df).toContain('HEALTHCHECK');
     expect(df).toContain('/healthz');
-    expect(df).toContain('apps/server/web');
+    expect(df).toContain('apps/web/public');
     expect(df).toContain('packages/core/dist');
   });
 
@@ -33,6 +34,7 @@ describe('Phase 26: deployment artifacts', () => {
     expect(compose).toContain('pgdata:');
     expect(compose).toContain('media:');
     expect(compose).toContain('env_file: ../../.env');
+    expect(compose).toContain('no-new-privileges:true');
   });
 
   it('.env.example documents every production-critical variable', () => {
@@ -45,6 +47,8 @@ describe('Phase 26: deployment artifacts', () => {
   it('proxy routes to the server and deploys are one command', () => {
     const caddy = read('infra/docker/Caddyfile');
     expect(caddy).toContain('reverse_proxy server:3000');
+    expect(caddy).toContain('private_ranges');
+    expect(caddy).toContain('X-Frame-Options');
     const deploy = read('scripts/deploy.sh');
     expect(deploy).toContain('up -d');
     expect(deploy).toContain('healthz');

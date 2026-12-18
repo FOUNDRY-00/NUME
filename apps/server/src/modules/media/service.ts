@@ -38,6 +38,11 @@ export function createMediaService(pool: DbPool, options: MediaServiceOptions) {
       const bytes = input.bytes;
       if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw validationError("Request body must be raw media bytes");
       const check = validateUpload(input.mime, bytes.length);
+      const cfg = await pool.query<{ value: unknown }>("SELECT value FROM platform_config WHERE key = 'max_upload_mb'");
+      const maxMb = Number(cfg.rows[0]?.value);
+      if (Number.isFinite(maxMb) && maxMb > 0 && bytes.length > maxMb * 1024 * 1024) {
+        throw validationError("Upload exceeds the platform limit of " + String(maxMb) + " MB");
+      }
       const sniffed = sniffMime(bytes);
       if (sniffed !== check.mime) throw validationError("File contents do not match the declared media type");
       const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -60,21 +65,25 @@ export function createMediaService(pool: DbPool, options: MediaServiceOptions) {
     /** Called by the content module before attaching media to a post. */
     async assertUsableMedia(userId: string, mediaIds: string[]): Promise<void> {
       for (const id of mediaIds) {
-        const res = await pool.query<{ owner_id: string; status: string }>("SELECT owner_id, status FROM media_files WHERE id = $1", [id]);
+        const res = await pool.query<{ owner_id: string; status: string; scan_status: string }>(
+          "SELECT owner_id, status, scan_status FROM media_files WHERE id = $1",
+          [id],
+        );
         const row = res.rows[0];
         if (!row || row.status !== "ready") throw validationError("Media attachment not found: " + id);
+        if (row.scan_status === "infected") throw validationError("Infected media cannot be attached: " + id);
         if (row.owner_id !== userId) throw forbiddenError("You can only attach your own media");
       }
     },
 
     /** Owner-only unless the media is attached to a post the viewer can see. */
     async openForViewer(mediaId: string, viewerId: string) {
-      const res = await pool.query<{ id: string; owner_id: string; kind: string; mime: string; byte_size: string | number; storage_path: string; status: string }>(
-        "SELECT id, owner_id, kind, mime, byte_size, storage_path, status FROM media_files WHERE id = $1",
+      const res = await pool.query<{ id: string; owner_id: string; kind: string; mime: string; byte_size: string | number; storage_path: string; status: string; scan_status: string }>(
+        "SELECT id, owner_id, kind, mime, byte_size, storage_path, status, scan_status FROM media_files WHERE id = $1",
         [mediaId],
       );
       const row = res.rows[0];
-      if (!row || row.status !== "ready") throw notFoundError("Media not found");
+      if (!row || row.status !== "ready" || row.scan_status === "infected") throw notFoundError("Media not found");
       if (row.owner_id !== viewerId) {
         const att = await pool.query<{ community_id: string }>(
           "SELECT p.community_id FROM post_media pm JOIN posts p ON p.id = pm.post_id WHERE pm.media_id = $1 LIMIT 1",
@@ -86,6 +95,31 @@ export function createMediaService(pool: DbPool, options: MediaServiceOptions) {
       }
       const bytes = await readFile(join(mediaRoot, row.storage_path));
       return { id: row.id, kind: row.kind, mime: row.mime, byteSize: Number(row.byte_size), bytes };
+    },
+
+    /** Serve resized thumbnail for clean images, falling back to original if pending. */
+    async openThumbnailForViewer(mediaId: string, viewerId: string) {
+      const res = await pool.query<{ id: string; owner_id: string; kind: string; mime: string; storage_path: string; thumb_path: string | null; status: string; scan_status: string }>(
+        "SELECT id, owner_id, kind, mime, storage_path, thumb_path, status, scan_status FROM media_files WHERE id = $1",
+        [mediaId],
+      );
+      const row = res.rows[0];
+      if (!row || row.status !== "ready" || row.scan_status === "infected") throw notFoundError("Media not found");
+      if (row.owner_id !== viewerId) {
+        const att = await pool.query<{ community_id: string }>(
+          "SELECT p.community_id FROM post_media pm JOIN posts p ON p.id = pm.post_id WHERE pm.media_id = $1 LIMIT 1",
+          [mediaId],
+        );
+        const cid = att.rows[0]?.community_id ?? null;
+        const allowed = cid ? await communities.canView(cid, viewerId) : false;
+        if (!allowed) throw forbiddenError("No access to this media");
+      }
+      if (row.thumb_path) {
+        const thumbBytes = await readFile(join(mediaRoot, row.thumb_path)).catch(() => null);
+        if (thumbBytes) return { mime: "image/png", bytes: thumbBytes };
+      }
+      const bytes = await readFile(join(mediaRoot, row.storage_path));
+      return { mime: row.mime, bytes };
     },
 
     async remove(userId: string, mediaId: string) {

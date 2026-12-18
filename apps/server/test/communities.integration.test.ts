@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, prefer-const */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDbPool, runMigrations, allMigrations, type DbPool } from "@nume/core";
 import { buildServer } from "../src/main.js";

@@ -18,6 +18,7 @@ import {
   type OutboxHandler,
   createConsoleMailTransport,
   createSmtpsMailTransport,
+  createWebhookDispatcher,
 } from '@nume/core';
 import { createNotificationHandlers } from './notifications.js';
 import { createEmailHandlers } from './emails.js';

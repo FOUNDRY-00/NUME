@@ -11,7 +11,7 @@ async function spamEnabled(pool: DbPool): Promise<boolean> {
   const res = await pool.query<{ value: boolean }>(
     "SELECT value FROM platform_config WHERE key = 'spam_moderation_enabled'",
   );
-  return res.rows.length === 0 || res.rows[0].value !== false;
+  return res.rows.length === 0 || res.rows[0]?.value !== false;
 }
 
 async function thresholdOf(pool: DbPool, key: string, fallback: number): Promise<number> {

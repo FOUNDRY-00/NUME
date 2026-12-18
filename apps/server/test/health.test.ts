@@ -32,6 +32,14 @@ describe('config', () => {
   it('rejects invalid LOG_LEVEL', () => {
     expect(() => loadConfig({ LOG_LEVEL: 'loud' })).toThrow(ConfigError);
   });
+
+  it('requires strong APP_SECRET in production and sets trustProxy', () => {
+    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(ConfigError);
+    expect(() => loadConfig({ NODE_ENV: 'production', APP_SECRET: 'short' })).toThrow(ConfigError);
+    const prod = loadConfig({ NODE_ENV: 'production', APP_SECRET: 'a'.repeat(32) });
+    expect(prod.trustProxy).toBe(true);
+    expect(loadConfig({ TRUST_PROXY: 'true' }).trustProxy).toBe(true);
+  });
 });
 
 describe('server', () => {

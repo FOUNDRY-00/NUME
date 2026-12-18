@@ -112,4 +112,25 @@ export async function adminRoutes(app: FastifyInstance, opts: AdminRoutesOptions
       offset: query.offset !== undefined ? Number(query.offset) : undefined,
     });
   });
+
+  app.get("/api/v1/admin/email-suppressions", async (request) => {
+    await requireActor(request, "staff");
+    const query = request.query as Record<string, string | undefined>;
+    return admin.listEmailSuppressions({
+      limit: query.limit !== undefined ? Number(query.limit) : undefined,
+      offset: query.offset !== undefined ? Number(query.offset) : undefined,
+    });
+  });
+
+  app.post("/api/v1/admin/email-suppressions", async (request) => {
+    const actor = await requireActor(request, "admin");
+    const body = (request.body ?? {}) as { email?: string; reason?: string };
+    return admin.addEmailSuppression(actor.userId, String(body.email ?? ""), String(body.reason ?? "manual"));
+  });
+
+  app.delete("/api/v1/admin/email-suppressions", async (request) => {
+    const actor = await requireActor(request, "admin");
+    const query = request.query as Record<string, string | undefined>;
+    return admin.removeEmailSuppression(actor.userId, String(query.email ?? ""));
+  });
 }

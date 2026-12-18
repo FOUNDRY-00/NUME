@@ -25,10 +25,10 @@ export async function enqueueJob(
   }
   const maxAttempts = job.maxAttempts ?? 5;
   const runAfter = job.runAfterSeconds ?? 0;
-  const result = await client.query<{ id: string }>(
+  const result = (await client.query(
     "INSERT INTO jobs (type, payload, max_attempts, run_after) VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING id",
     [job.type, job.payload ?? {}, maxAttempts, runAfter],
-  );
+  )) as { rows: { id: string }[] };
   const row = result.rows[0];
   if (!row) throw new Error('job insert returned no id');
   return row.id;
@@ -43,14 +43,14 @@ export async function claimJobs(
   const typeFilter = options.types && options.types.length > 0 ? options.types : null;
   const result = await pool.query(
     [
-      'UPDATE jobs SET status = ' + SQL_PROCESSING + ', locked_at = now(), locked_by = $1, attempts = attempts + 1, updated_at = now()'
-      'WHERE id IN ('
-      '  SELECT id FROM jobs'
-      '  WHERE status = ' + SQL_PENDING + ' AND run_after <= now()'
-      '    AND ($3::text[] IS NULL OR type = ANY($3::text[]))'
-      '  ORDER BY created_at'
-      '  LIMIT $2'
-      '  FOR UPDATE SKIP LOCKED'
+      'UPDATE jobs SET status = ' + SQL_PROCESSING + ', locked_at = now(), locked_by = $1, attempts = attempts + 1, updated_at = now()',
+      'WHERE id IN (',
+      '  SELECT id FROM jobs',
+      '  WHERE status = ' + SQL_PENDING + ' AND run_after <= now()',
+      '    AND ($3::text[] IS NULL OR type = ANY($3::text[]))',
+      '  ORDER BY created_at',
+      '  LIMIT $2',
+      '  FOR UPDATE SKIP LOCKED',
       ') RETURNING id, type, payload, attempts, max_attempts'
     ].join(' '),
     [options.workerId, batchSize, typeFilter],
@@ -75,13 +75,13 @@ export async function completeJob(pool: DbPool, jobId: string): Promise<void> {
 export async function failJob(pool: DbPool, jobId: string, errorMessage: string): Promise<void> {
   await pool.query(
     [
-      'UPDATE jobs SET'
-      '  status = CASE WHEN attempts >= max_attempts THEN ' + SQL_FAILED + ' ELSE ' + SQL_PENDING + ' END,'
-      '  run_after = CASE WHEN attempts >= max_attempts THEN run_after ELSE now() + make_interval(secs => power(2, attempts)::int * 5) END,'
-      '  last_error = $2,'
-      '  locked_at = NULL,'
-      '  locked_by = NULL,'
-      '  updated_at = now()'
+      'UPDATE jobs SET',
+      '  status = CASE WHEN attempts >= max_attempts THEN ' + SQL_FAILED + ' ELSE ' + SQL_PENDING + ' END,',
+      '  run_after = CASE WHEN attempts >= max_attempts THEN run_after ELSE now() + make_interval(secs => power(2, attempts)::int * 5) END,',
+      '  last_error = $2,',
+      '  locked_at = NULL,',
+      '  locked_by = NULL,',
+      '  updated_at = now()',
       'WHERE id = $1'
     ].join(' '),
     [jobId, errorMessage.slice(0, 2000)],

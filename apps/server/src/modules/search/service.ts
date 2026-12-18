@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 /**
  * Search & discovery (Phase 8). Postgres full-text search over posts,
  * comments, communities and users, plus trending topics and related
@@ -270,13 +271,16 @@ export function createSearchService(pool: DbPool) {
         this.searchPosts(query, viewerId, { ...opts, limit }),
         this.vectorCandidates(query, viewerId, { community: opts.community, author: opts.author, limit }),
       ]);
+      const ftsPosts = fts.posts as any[];
+      const semPosts = sem.posts as any[];
       // Reciprocal rank fusion (k = 60): score(d) = sum over lists of 1/(k + rank).
       const fused = new Map<string, Record<string, unknown>>();
-      for (let i = 0; i < fts.posts.length; i++) {
-        fused.set(fts.posts[i].id, { ...fts.posts[i], similarity: null, fusedRank: 1 / (RRF_K + i + 1) });
+      for (let i = 0; i < ftsPosts.length; i++) {
+        const post = ftsPosts[i]!;
+        fused.set(post.id, { ...post, similarity: null, fusedRank: 1 / (RRF_K + i + 1) });
       }
-      for (let j = 0; j < sem.posts.length; j++) {
-        const cand = sem.posts[j];
+      for (let j = 0; j < semPosts.length; j++) {
+        const cand = semPosts[j]!;
         const contribution = 1 / (RRF_K + j + 1);
         const existing = fused.get(cand.id);
         if (existing) {

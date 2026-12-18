@@ -37,7 +37,7 @@ export async function notificationsRoutes(app: FastifyInstance, opts: Notificati
     if (!token) throw unauthenticatedError();
     const session = await identity.validateSession(token);
     if (!session) throw unauthenticatedError("Session invalid or expired");
-    return session;
+    return { session };
   }
 
   app.get("/api/v1/me/notifications", async (request) => {
