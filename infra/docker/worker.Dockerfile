@@ -1,5 +1,5 @@
 # NUME worker image (multi-stage, reproducible).
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY tsconfig.base.json ./
@@ -9,7 +9,7 @@ RUN npm ci
 RUN npm run build -w @nume/core && npm run build -w @nume/worker
 RUN npm prune --omit=dev
 
-FROM node:22-alpine
+FROM node:25-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/package.json ./
