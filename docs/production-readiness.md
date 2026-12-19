@@ -9,7 +9,7 @@ evidence in the repository; open pre-GA items are explicit.
 |---|---|---|
 | Identity & auth | Pass | Argon-class password KDF, hashed session tokens, TOTP MFA, recovery flows, no account enumeration |
 | Authorization | Pass | Central community authority (`canModerate`), platform roles, module-boundary rule |
-| Data model | Pass | 14 forward-only migrations, transactional, tracked in `schema_migrations` |
+| Data model | Pass | 23 forward-only migrations, transactional, tracked in `schema_migrations` |
 | Outbox reliability | Pass | Transactional outbox, `FOR UPDATE SKIP LOCKED` dispatch |
 | Email delivery | Pass | SMTPS transport with dot-stuffing, journal, retry with exponential backoff (5 attempts), rescuer loop |
 | Moderation & audit | Pass | Reports/actions/appeals with reversible decisions, append-only audit log |

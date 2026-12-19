@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Search & discovery (Phase 8). Postgres full-text search over posts,
  * comments, communities and users, plus trending topics and related

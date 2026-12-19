@@ -110,14 +110,17 @@ export function buildServer(env: NodeJS.ProcessEnv = process.env): BuiltServer {
   // Phase 15+: baseline security headers and CSP on every response.
   app.addHook("onSend", async (_request, reply) => {
     reply.header("X-Content-Type-Options", "nosniff");
-    reply.header("X-Frame-Options", "DENY");
+    if (config.nodeEnv !== "development") {
+      reply.header("X-Frame-Options", "DENY");
+    }
     reply.header("Referrer-Policy", "no-referrer");
     reply.header("Cross-Origin-Opener-Policy", "same-origin");
     reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     if (!reply.hasHeader("Content-Security-Policy")) {
+      const frameAncestors = config.nodeEnv === "development" ? "*" : "'none'";
       reply.header(
         "Content-Security-Policy",
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'self'`,
       );
     }
     if (config.nodeEnv === "production") {

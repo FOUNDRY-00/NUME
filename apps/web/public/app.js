@@ -248,7 +248,7 @@ async function viewPost(id) {
             (m.mime && m.mime.indexOf("video/") === 0)
               ? '<video controls src="/api/v1/media/' + esc(m.id) + '"></video>'
               : '<img src="/api/v1/media/' + esc(m.id) + '" alt="Post attachment" />'
-          ).join("") + "</div>" : ""))) +
+          ).join("") + "</div>" : "")) +
       '<div id="poll-view"></div>' +
       '<div class="meta"><a href="#/draft/' + esc(p.id || id) + '">Edit draft (collaborative)</a></div>' +
       (p.communitySlug ? '<div class="meta"><a href="#/mod/' + esc(p.communitySlug) + '/open">Moderation queue</a></div>' : "") +

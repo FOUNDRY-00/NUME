@@ -2,6 +2,7 @@
   "name": "nume-monorepo",
   "private": true,
   "version": "0.2.0",
+  "type": "module",
   "license": "AGPL-3.0-or-later",
   "workspaces": [
     "apps/*",
@@ -11,11 +12,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "npm run dev --workspace=@nume/server",
+    "dev": "npm run build -w @nume/core && npm run dev --workspace=@nume/server",
     "start": "npm run build && node apps/server/dist/main.js",
     "build": "npm run build -w @nume/core && npm run build --workspaces --if-present",
     "typecheck": "npm run build -w @nume/core && npm run typecheck --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present",
+    "lint:web": "node --check apps/web/public/app.js && eslint apps/web/public/app.js",
+    "lint": "npm run lint:web && npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "format:check": "prettier --check .",
     "format": "prettier --write ."

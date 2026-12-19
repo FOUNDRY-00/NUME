@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, prefer-const */
 import { beforeAll, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import { buildServer } from "../src/main.js";
@@ -102,7 +101,7 @@ d("semantic search (Phase 19)", () => {
     await pool.query("UPDATE posts SET status = 'removed' WHERE id = $1", [postId]);
     const handlers = createEmbeddingHandlers(pool);
     await handlers["post.updated"]({ id: "e3", topic: "post.updated", payload: { postId }, createdAt: new Date() });
-    let gone = await pool.query("SELECT 1 FROM post_embeddings WHERE post_id = $1", [postId]);
+    const gone = await pool.query("SELECT 1 FROM post_embeddings WHERE post_id = $1", [postId]);
     expect(gone.rows.length).toBe(0);
     await pool.query("UPDATE posts SET status = 'published' WHERE id = $1", [postId]);
     await handlers["post.updated"]({ id: "e4", topic: "post.updated", payload: { postId }, createdAt: new Date() });
