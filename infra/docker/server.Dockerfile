@@ -1,6 +1,6 @@
 # NUME server image (multi-stage, reproducible).
 # Runs migrations at startup, serves the API and the built-in web client.
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY tsconfig.base.json ./
@@ -10,7 +10,7 @@ RUN npm ci
 RUN npm run build -w @nume/core && npm run build -w @nume/server
 RUN npm prune --omit=dev
 
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 ENV WEB_ROOT=/app/apps/web/public
